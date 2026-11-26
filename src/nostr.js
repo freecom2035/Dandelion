@@ -61,6 +61,8 @@ function edToX(pk) {
   return o;
 }
 
+const presMsg = (a, t, core) => a + '\n' + t + (core && typeof core === 'object' ? '\n' + core.h + ' ' + core.v + ' ' + core.s : '');
+
 const Nos = {
   KIND: 25070, KIND_S: 30078, MAX: 40000, WANT: 4,
   RELAYS: ['wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.snort.social', 'wss://nostr.oxtr.dev', 'wss://relay.damus.io'],
@@ -266,14 +268,15 @@ const Nos = {
   presence() {
     if (!this.ready() || !Net.addr) return;
     this.lastPres = Date.now();
-    const t = Math.floor(Date.now() / 1000), a = Net.addr, caps = Net.caps();
-    this.publish(this.KIND_S, [['d', 'dandelion/v1/presence'], ['p', this.PRES], ['expiration', String(t + 3600)]], JSON.stringify({ a, caps, t, s: this.signed('dandelion-presence/v1', a + '\n' + t) }), false);
+    const t = Math.floor(Date.now() / 1000), a = Net.addr, caps = Net.caps(), core = Upd.ad();
+    this.publish(this.KIND_S, [['d', 'dandelion/v1/presence'], ['p', this.PRES], ['expiration', String(t + 3600)]], JSON.stringify({ a, caps, t, core, s: this.signed('dandelion-presence/v1', presMsg(a, t, core)) }), false);
   },
   onPres(content) {
     let m; try { m = JSON.parse(content); } catch { return; }
     const now = Date.now() / 1000;
     if (!m || typeof m.a !== 'string' || !ADDR.test(m.a) || m.a === Net.addr || !Number.isSafeInteger(m.t) || m.t < now - 3700 || m.t > now + 600) return;
-    if (!Gov.take('nospres', 300) || !this.verified('dandelion-presence/v1', m.a + '\n' + m.t, m.s, Net.pkOf(m.a))) return;
+    if (!Gov.take('nospres', 300) || !this.verified('dandelion-presence/v1', presMsg(m.a, m.t, m.core), m.s, Net.pkOf(m.a))) return;
+    Upd.note(m.a, m.core);
     const p = Net.addPeer(m.a, 'nostr'); if (!p) return;
     if (!p.caps && Array.isArray(m.caps)) p.caps = m.caps.slice(0, 20).map((x) => str(x, 20));
     if (Net.active().length < C.TARGET_PEERS && Date.now() - Net.lastDial > 3000) Net.dialSome();

@@ -10,7 +10,7 @@ Object.assign(UI, {
   appsNav(nav) {
     let h = `<div class="navh">${t('appsNav')}<button data-go="#/apps" title="${t('appCenter')}">＋</button></div>`;
     for (const r of Apps.top()) h += nav('#/a/' + r.key, esc(r.icon || '🧩'), Apps.title(r), 0, this.v.mode === 'app' && this.v.chain[0] === r.key);
-    h += nav('#/apps', '🧭', t('appCenter'), this.v.mode === 'apps' ? 0 : Apps.offers.length, this.v.mode === 'apps');
+    h += nav('#/apps', '🧭', t('appCenter'), this.v.mode === 'apps' ? 0 : Apps.offers.length + Apps.updates().length, this.v.mode === 'apps');
     return h;
   },
 
@@ -58,18 +58,20 @@ Object.assign(UI, {
     setHTML(bar, `<button class="ibtn mobile-only" data-act="menu">☰</button><div class="grow" style="min-width:0"><h2 class="ell">🧭 ${t('appCenter')}</h2><div class="sub ell">${t('appCenterSub')}</div></div>
       <button class="btn sm" data-act="appFromFile">📂 ${t('installFromFile')}</button>`);
     const tb = (id, label, n) => `<button class="${tab === id ? 'on' : ''}" data-act="appTab" data-tab="${id}">${label}${n ? ` <span class="badge">${n}</span>` : ''}</button>`;
-    setHTML(tools, `<div class="tabs">${tb('installed', t('appsInstalled'))}${tb('discover', t('appsDiscover'), disc.filter((d) => !d.m || !Apps.reg[d.m.key]).length)}${tb('offers', t('appsOffers'), Apps.offers.length)}</div>`);
+    setHTML(tools, `<div class="tabs">${tb('installed', t('appsInstalled'))}${tb('discover', t('appsDiscover'), disc.filter((d) => Apps.discState(d) === 'new' || Apps.discState(d) === 'update').length)}${tb('offers', t('appsOffers'), Apps.offers.length)}</div>`);
     let h = '';
     if (tab === 'installed') {
+      const ups = new Map(Apps.updates().map((d) => [d.info.key, d]));
+      const upBtn = (r) => { const d = ups.get(r.key); return d ? `<button class="btn pri sm" data-act="appAtt" data-h="${d.a.h}" data-e="${d.r.id}" title="${esc(t('updateFrom', { a: r.version, b: d.info.version }))}">⬆ v${esc(d.info.version)}</button>` : ''; };
       const card = (r, depth) => `<div class="card appcard ${this.v.sel === r.key ? 'on' : ''}" style="margin-left:${depth * 22}px" data-go="#/apps/${r.key}">
         <div class="row">${appIco(r)}<div class="grow" style="min-width:0"><div class="row"><b class="ell">${esc(Apps.title(r))}</b><span class="tag">v${esc(r.version)}</span>${r.builtin ? `<span class="tag ac">${t('builtin')}</span>` : ''}</div>
         <div class="small muted ell">${esc(locText(r.desc, 160))}</div></div>
-        <button class="btn sm" data-go="#/a/${Apps.chainOf(r.key).join('/')}">${t('open')}</button></div></div>`;
+        <div class="row" style="gap:6px">${upBtn(r)}<button class="btn sm" data-go="#/a/${Apps.chainOf(r.key).join('/')}">${t('open')}</button></div></div></div>`;
       const walk = (r, d) => card(r, d) + Apps.children(r.key).map((c) => walk(c, d + 1)).join('');
       const tops = Apps.list().filter((r) => !r.parent || !Apps.reg[r.parent]);
       h = tops.length ? tops.map((r) => walk(r, 0)).join('') : `<div class="empty"><div class="big">🧩</div>${t('noApps')}</div>`;
     } else if (tab === 'discover') {
-      h = `<div class="small muted" style="padding:2px 4px 10px">${t('appsDiscoverHint')}</div>` + (disc.length ? disc.map(({ a, r, m }) => this.dappCard(a, r, m, true)).join('')
+      h = `<div class="small muted" style="padding:2px 4px 10px">${t('appsDiscoverHint')}</div>` + (disc.length ? disc.map(({ a, r, m, hint }) => this.dappCard(a, r, m, true, hint)).join('')
         : `<div class="empty"><div class="big">🔭</div>${t('noDiscovered')}<div style="margin-top:14px"><button class="btn" data-go="#/b/${APPS_BOARD}">${t('appsBoard')}</button></div></div>`);
     } else {
       h = Apps.offers.length ? Apps.offers.map((o) => `<div class="card appcard"><div class="row">${appIco(o)}<div class="grow" style="min-width:0"><div class="row"><b class="ell">${esc(locText(o.title, 60) || o.name)}</b><span class="tag">v${esc(o.version)}</span></div>
@@ -79,14 +81,15 @@ Object.assign(UI, {
     }
     setHTML(list, `<div style="padding:2px">${h}</div>`);
   },
-  dappCard(a, rec, m, inList) {
-    const ex = m && Apps.reg[m.key], state = !m ? '' : !ex ? '' : cmpVer(m.version, ex.version) > 0 ? `<span class="tag ac">${t('updateAvail')}</span>` : `<span class="tag">${t('installedTag')}</span>`;
+  dappCard(a, rec, m, inList, hint) {
+    const info = m || hint, ex = info && Apps.reg[info.key], c = ex ? cmpVer(info.version, ex.version) : 0;
+    const state = !ex ? '' : c > 0 ? `<span class="tag ac">${t('updateAvail')}</span>` : c < 0 ? `<span class="tag">${t('olderTag', { v: ex.version })}</span>` : `<span class="tag">${t('installedTag')}</span>`;
     const from = inList ? `<div class="row small muted" style="margin-top:6px;gap:6px">${authorHtml(rec.a, 16, rec.b)}<span>${ago(rec.t)}</span><a href="#/t/${rec.k === 'post' ? rec.id : rec.p}">${t('viewPost')}</a></div>` : '';
-    const title = m ? `${esc(m.icon)} ${esc(locText(m.title, 60) || m.name)} <span class="tag">v${esc(m.version)}</span>` : esc(safeName(a.n));
+    const title = m ? `${esc(m.icon)} ${esc(locText(m.title, 60) || m.name)} <span class="tag">v${esc(m.version)}</span>` : esc(safeName(a.n)) + (hint ? ` <span class="tag">v${esc(hint.version)}</span>` : '');
     return `<div class="${inList ? 'card appcard' : 'file dappfile'}"><div class="${inList ? 'row' : 'row grow'}" style="min-width:0">${inList ? '' : '<div class="fi">🧩</div>'}<div class="grow" style="min-width:0">
       <div class="row" style="gap:6px;min-width:0"><span class="ell">${title}</span>${state}</div>
       <div class="small muted">${fmtSize(a.s)} · ${t('appPackage')}${m ? ' · ' + pubTag(m.pub) : ''}</div><div class="prog hidden"><i></i></div>${from}</div>
-      <button class="btn pri sm" data-act="appAtt" data-h="${a.h}" data-e="${rec.id}">🧩 ${ex && m && cmpVer(m.version, ex.version) <= 0 ? t('open') : t('installApp')}</button>${inList ? '' : `<button class="btn sm" data-act="dl" data-h="${a.h}" data-e="${rec.id}" title="${t('download')}">⬇</button>`}</div></div>`;
+      ${ex && c <= 0 ? `<button class="btn sm" data-go="#/a/${Apps.chainOf(ex.key).join('/')}">${t('open')}</button>` : `<button class="btn pri sm" data-act="appAtt" data-h="${a.h}" data-e="${rec.id}">🧩 ${ex ? t('update') : t('installApp')}</button>`}${inList ? '' : `<button class="btn sm" data-act="dl" data-h="${a.h}" data-e="${rec.id}" title="${t('download')}">⬇</button>`}</div></div>`;
   },
 
   /* ----- app center: detail pane ----- */

@@ -198,7 +198,7 @@ const Net = {
   },
   markOk(p, r) {
     p.live = p.seen = Date.now(); p.fails = 0; p.next = 0;
-    if (r) { p.app = str(r.app, 60); p.caps = Array.isArray(r.caps) ? r.caps.slice(0, 20).map((x) => str(x, 20)) : []; }
+    if (r) { p.app = str(r.app, 60); p.caps = Array.isArray(r.caps) ? r.caps.slice(0, 20).map((x) => str(x, 20)) : []; Upd.note(p.addr, r.core); }
     this.savePeer(p);
     if (r && p.caps.includes('app1')) Rooms.greet(p.addr);
   },
@@ -208,7 +208,7 @@ const Net = {
     const n = (this.bad.get(src) || 0) + 1; this.bad.set(src, n);
     if (n === 50) log('ignoring peer sending invalid data', src, why);
   },
-  helloMsg() { return { t: 'hello', app: C.APP, caps: this.caps(), peers: this.sample(20), cnt: Store.ev.size }; },
+  helloMsg() { return { t: 'hello', app: C.APP, caps: this.caps(), peers: this.sample(20), cnt: Store.ev.size, core: Upd.ad() }; },
   /* Dial candidates round-robin across the source that introduced them (manual, topic, rendezvous,
      each introducing peer …) so that no single introducer can fill all of our outbound slots. */
   dialSome() {
@@ -257,7 +257,7 @@ const Net = {
       let done = false, legs = 1, fails = 0, t2 = 0, err = null;
       const ok = (r) => { if (done) return; let o; try { o = parse(r); } catch (e) { fail(e); return; } done = true; clearTimeout(t2); res(o); };
       const fail = (e) => { if (done) return; err = err || e; if (++fails >= legs) { if (t2) { clearTimeout(t2); t2 = 0; nos(); } else { done = true; rej(err); } } };
-      const nos = () => { t2 = 0; legs++; Nos.req(addr, s, timeout).then(ok, fail); };
+      const nos = () => { t2 = 0; legs++; Nos.req(addr, s, timeout).then((r) => (/^\{"dp":\d+,"t":"err","e":"big"\}$/.test(r) ? fail(new Error('big')) : ok(r)), fail); };
       t2 = setTimeout(nos, Math.min(2500, timeout / 3));
       this.c.send(addr, s, { responseTimeout: timeout }).then(ok, fail);
     });

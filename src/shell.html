@@ -17,31 +17,25 @@
   the in-app App Center; each runs in an isolated sandbox with user-granted permissions.
   Protocol specification (wire protocol, events, app packages, plugin API, upgrade
   path): element #dandelion-spec below (also in the app: Settings → About).
+  Structure: a small static loader (#dandelion-loader) runs the platform core, either the
+  copy embedded here (#dandelion-core, JSON) or a newer one the user chose to install
+  from peers, a post or GitHub (Settings → About → Platform version). See spec §19.
   Wire protocol "dandelion/1" is unchanged from Dandelion BBS 1.x; this file is a
   drop-in upgrade (same storage, same network). Build: @@BUILD@@
   Third-party code inlined: nkn-sdk-js 1.3.6 (Apache-2.0), TweetNaCl-js 1.0.3 (Unlicense).
 -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23f6b93b'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%231a1300'%3E%E2%9C%BF%3C/text%3E%3C/svg%3E">
-<style>
-/*@@STYLE@@*/
-</style>
 <script type="application/json" id="dandelion-snapshot">{}</script>
-<script type="application/json" id="dandelion-apps">/*@@APPS@@*/</script>
 <script type="text/markdown" id="dandelion-spec">
 /*@@SPEC@@*/
 </script>
+<script type="application/json" id="dandelion-core">/*@@CORE@@*/</script>
 </head>
 <body>
 <div id="app"></div>
 <div id="toasts"></div>
-<script>
-/*@@NACL@@*/
-</script>
-<script>
-/*@@NKN@@*/
-</script>
-<script>
-/*@@APP@@*/
+<script id="dandelion-loader">
+/*@@LOADER@@*/
 </script>
 </body>
 </html>

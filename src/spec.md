@@ -159,6 +159,10 @@ Reserved for future use: `edit`, `poll`, `vote`, `report`, `link`, `key`.
 ```
 
 - `s` = exact blob byte length. `iw`/`ih` optional (images).
+- `app` (optional, `.dapp` files): `{k: app key, v: version, p?: parent key}` copied
+  from the package when it is attached. It is an untrusted hint that lets
+  clients show "installed / update / older" without downloading. The package
+  itself is still verified (§17.1) when fetched.
 - Reference client limits: ≤ 5 MiB per blob, ≤ 10 MiB per event, ≤ 10 blobs.
 - Images are re-encoded client-side (WebP/JPEG, ≤1600 px) which also strips
   EXIF/GPS metadata. Only `image/{webp,jpeg,png,gif,avif}` are shown inline;
@@ -245,8 +249,9 @@ a user-editable list) and advertise `nos1` in `hello.caps` and in room
   voice (`d = {o: "vo", q, f}`, §17.12): one event reaches every member, and
   receivers keep whichever copy of a batch (channel or host relay) arrives first.
 - **Presence** (kind 30078, `d = "dandelion/v1/presence"`, tag
-  `p = H("dandelion/v1/nostr/presence")`, NIP-40 expiration 1 h): `{a, caps, t, s}` with
-  `s = Ed25519(sk, "dandelion-presence/v1\n" + a + "\n" + t)`, published every 20 min.
+  `p = H("dandelion/v1/nostr/presence")`, NIP-40 expiration 1 h): `{a, caps, t, core?, s}` with
+  `s = Ed25519(sk, "dandelion-presence/v1\n" + a + "\n" + t [+ "\n" + core.h + " " + core.v + " " + core.s])`,
+  published every 20 min (`core` as in `hello`, §19).
   Clients read the last hour of presences as candidate peers (§10.4).
 - **Room beacons** (kind 30078, `d = "dandelion/v1/room/" + room`, tag
   `p = H("dandelion/v1/nostr/app/" + app key)`, expiration 90 s): `{b, s}` where `b` is
@@ -265,7 +270,7 @@ and an unsupported `dp` with `{dp:1,t:"err",e:"dp"}`. Unknown fields MUST be ign
 
 | request | reply | notes |
 |---|---|---|
-| `hello {app, caps[], peers[], cnt}` | `hello {...}` | handshake + peer exchange. `caps` e.g. `ev1 sum2 blob1 pex1 rdv1 app1 nos1` |
+| `hello {app, caps[], peers[], cnt, core?}` | `hello {...}` | handshake + peer exchange. `caps` e.g. `ev1 sum2 blob1 pex1 rdv1 app1 nos1`. `core = {v, h, s}`: the platform core the sender runs (§19) |
 | `push {evs[] ≤300}` | `ok {n}` | new events. MAY be sent with `noReply` and holding |
 | `sum {bs[] ≤300, all?}` | `sum {v:2, d: {scope: [count, xor, hz]}}` | digest per **scope** (§9) the responder holds, for the scopes in `bs`; with `all: true` also for its other scopes (≤ 300 total) |
 | `dsum {b, from}` | `dsum {d: {day: [count, xor]}}` | per-day digests of scope `b` for days ≥ `from` |
@@ -550,9 +555,13 @@ JSON, ≤ 4 MiB:
   a top-level app opens in the main menu and a sub-app opens inside its parent.
 - **App sharing board**: a built-in ownerless public board,
   id = `H("dandelion/v1/board/apps")`, joined once by default (the user may leave).
-- **Discovery**: clients MAY list `.dapp` attachments found in held posts.
-- **Built-in apps** are embedded in the client file as a JSON array of
-  packages in `script#dandelion-apps` (every `<` escaped). They are installed
+- **Discovery**: clients MAY list `.dapp` attachments found in held posts. The
+  reference client groups them by app key (from the downloaded package, else the
+  attachment hint `app`, §4.1), shows the highest version, and marks updates of
+  installed apps in the App Center. Installing or updating still needs a click
+  and the permission dialog.
+- **Built-in apps** are part of the platform core (`apps` in §19; older files:
+  a JSON array in `script#dandelion-apps`). They are installed
   or updated at start-up with their requested permissions. Uninstalling a
   built-in app is remembered (`kv appsRemoved`).
 - **Packs** (§11) MAY carry `apps: [package]`. Importing a public pack MUST NOT
@@ -824,3 +833,63 @@ group, so no player, the host included, can see or arrange the deck.
   `dandelion*.html` attachments as platform packages. Users should only run
   copies from people they trust, or build from source.
 - **Downgrade** is possible too: 1.x simply ignores app data.
+- **From 2.0 to 2.1**: 2.0 files have no loader (§19), so they are replaced once
+  by hand (same location, as above). From 2.1 on, the platform updates itself
+  through §19 and the file never needs replacing again.
+
+## 19. Platform core and updates
+
+The HTML file has two parts:
+
+- the **loader** (`script#dandelion-loader`, static, about 60 lines): it never
+  changes with updates;
+- the **platform core**: everything else (networking, UI, i18n, this spec and
+  the built-in apps). A copy is embedded as JSON in `script#dandelion-core`
+  (every `<` escaped).
+
+Users deploy the file once; later versions of the core are installed into the
+browser and the loader runs them.
+
+- **Core package**: `{format: "dandelion-core", v: 1, version, loader, api, style,
+  spec, apps: [package], js: [source…]}`. `loader` is the lowest loader version
+  that can run it (currently 1); `js` are scripts run in order (TweetNaCl, the
+  NKN SDK, the client). The **core id** is `h = SHA-256(utf8(JSON.stringify(core)))`
+  with the keys in the order above. The reference build is reproducible: anyone
+  can rebuild a release from the repository and compare `h`.
+- **Loader**: reads IndexedDB `dandelion-core` (store `c`, key `active`:
+  `{h, version, loader, size, text}`). It runs `active` if its `version` is
+  higher than the embedded one and its `loader` is supported; otherwise it runs
+  the embedded core. Before running `active` it counts the attempt in
+  `localStorage["dandelion-boot"]`, and the core resets the count once it has
+  started. After 2 failed starts, or a script error while starting, the loader
+  falls back to the embedded core and reports the failed `h`. `#safe` in the
+  URL always runs the embedded core.
+- **No release keys**: no single key can push code to everyone. Trust comes
+  from who runs a core:
+  - peers report the core they run in `hello` and in their Nostr presence
+    (`core = {v, h, s}`, §8, §7.1);
+  - the official repository publishes `release.json` =
+    `{format: "dandelion-release", v: 1, version, h, size, file}` next to the
+    built file.
+
+  The reference client checks it via `cdn.jsdelivr.net/gh/…` and
+  `raw.githubusercontent.com`, twice a day, on by default and can be switched
+  off. The user sees, for each newer core, how many peers run it, which of
+  their *trusted* contacts run it, and whether it is the GitHub build. Several
+  different `h` with the same version number are flagged.
+- **Download**: a core is a blob of size `s` and hash `h`. It is fetched with
+  `bget` (§8) from online peers that run it, or from the repository (the
+  embedded core of `file`, whose hash must equal `h`). Any client serves the
+  cores it runs or holds. A platform HTML attached to a post (§18) or a local
+  file can also be used. The reference client downloads automatically (≤ 3 a
+  day) only cores that are vouched for: the GitHub build, run by a trusted
+  contact, or run by ≥ 3 peers. It then reminds the user.
+- **Install**: always confirmed by the user, with the evidence above and a
+  warning that the core controls the identity. It writes `active` (the old one
+  becomes `prev`) and takes effect on reload. The user can roll back to `prev`
+  or to the embedded core. Only newer versions are offered.
+- **Sharing**: exported and shared files (§11, §18) embed the *running* core,
+  so every copy passed on is as new as its sender's.
+- **Data**: the core and the user data live in separate databases. Cores MUST
+  only make additive changes to the data schema, so that rolling back keeps
+  working.

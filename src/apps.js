@@ -10,6 +10,12 @@ const APP_THEME_VARS = ['bg', 'bg2', 'panel', 'panel2', 'line', 'line2', 'tx', '
 const PATH_RE = /^[A-Za-z0-9/_.=&%-]{0,200}$/;
 const plainData = (v, n) => { let s; try { s = JSON.stringify(v); } catch { throw new Error('badData'); } if (s === undefined) return null; if (s.length > n) throw new Error('tooBig'); return JSON.parse(s); };
 const errMsg = (e) => String((e && e.message) || e).slice(0, 120);
+/* untrusted hint on a .dapp attachment (§4.1): which app and version it claims to be */
+const appHint = (a) => {
+  const x = a && a.app;
+  return x && typeof x === 'object' && typeof x.k === 'string' && APP_KEY.test(x.k) && typeof x.v === 'string' && SEMVER.test(x.v) && (!x.p || (typeof x.p === 'string' && APP_KEY.test(x.p)))
+    ? { key: x.k, version: x.v, parent: x.p || '' } : null;
+};
 
 function appDoc(html) {
   const head = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${APP_CSP}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1"><script>${APP_SDK}<\/script></head>`;
@@ -18,11 +24,12 @@ function appDoc(html) {
 
 const Apps = {
   reg: {}, removed: new Set(), offers: [], builtins: new Map(), inst: null, dataC: new Map(), pkgC: new Map(), seq: 0,
-  paused: null, hideT: 0, evT: 0, meta: new Map(), tok: 0,
+  paused: null, hideT: 0, evT: 0, meta: new Map(), metaVer: 0, metaT: 0, _disc: null, tok: 0,
   async init() {
     this.reg = await kvGet('apps', {});
     this.removed = new Set(await kvGet('appsRemoved', []));
     this.offers = await kvGet('appOffers', []);
+    try { this.meta = new Map((await kvGet('appMeta', [])).slice(-500)); } catch { this.meta = new Map(); }
     this.refreshScopes();
     Store.onApp = (r) => this.onEvent(r);
     Hooks.packApps = (full) => this.packApps(full);
@@ -139,8 +146,8 @@ const Apps = {
     App.dropped.add(appScope(key)); Store.enforce();
   },
   async installBuiltins() {
-    const el = document.getElementById('dandelion-apps'); if (!el) return;
-    let list; try { list = JSON.parse(el.textContent || '[]'); } catch { return; }
+    let list = window.DL_BOOT ? [...DL_BOOT.pkg.apps] : null;
+    if (!list) { const el = document.getElementById('dandelion-apps'); if (!el) return; try { list = JSON.parse(el.textContent || '[]'); } catch { return; } }
     if (!Array.isArray(list)) return;
     list.sort((a, b) => (a.parent ? 1 : 0) - (b.parent ? 1 : 0));
     const keyOf = new Map(list.map((p) => [p.name, appKeyOf(p.name, p.pub)]));
@@ -208,21 +215,40 @@ const Apps = {
     const o = this.offers.find((x) => x.key === key); this.offers = this.offers.filter((x) => x.key !== key);
     await kvSet('appOffers', this.offers); if (o) await this.unpin(o.h);
   },
-  /* .dapp attachments in posts we hold (§17.8) */
+  /* .dapp attachments in posts we hold (§17.2): one entry per app key, the highest version wins.
+     The key and version come from the package once downloaded, else from the attachment's hint. */
   discovered() {
-    const out = [], seen = new Set();
+    const ck = Store.ver + ':' + this.metaVer + ':' + Object.values(this.reg).map((r) => r.h).join();
+    if (this._disc && this._disc.v === ck) return this._disc.list;
+    const byH = new Map(Object.values(this.reg).map((r) => [r.h, r])), best = new Map();
     for (const r of Store.ev.values()) {
       if ((r.k !== 'post' && r.k !== 'reply') || !r.c || isDeleted(r) || App.blocked.has(r.a) || Guard.isMuted(r.a)) continue;
-      for (const a of attsOf(r.c)) if (isAppAtt(a) && !seen.has(a.h)) { seen.add(a.h); out.push({ a, r, m: this.meta.get(a.h) || null }); }
+      for (const a of attsOf(r.c)) {
+        if (!isAppAtt(a)) continue;
+        const m = this.meta.get(a.h) || (byH.has(a.h) ? this.metaOf2(byH.get(a.h)) : null), hint = m ? null : appHint(a), info = m || hint;
+        const k = info ? info.key : 'h:' + a.h, cur = best.get(k);
+        if (!cur || (info && cmpVer(info.version, cur.info.version) > 0) || ((!info || cmpVer(info.version, cur.info.version) === 0) && r.t > cur.r.t)) best.set(k, { a, r, m, hint, info });
+      }
     }
-    return out.sort((x, y) => y.r.t - x.r.t).slice(0, 300);
+    const list = [...best.values()].sort((x, y) => y.r.t - x.r.t).slice(0, 300);
+    this._disc = { v: ck, list };
+    return list;
   },
+  metaOf2(r) { return { key: r.key, name: r.name, pub: r.pub, version: r.version, title: r.title, desc: r.desc, icon: r.icon, parent: r.parent, size: r.size }; },
+  /* status of a discovered entry: 'new', 'update', 'installed' or 'old' */
+  discState(d) {
+    if (!d.info) return 'new';
+    const ex = this.reg[d.info.key]; if (!ex) return 'new';
+    const c = cmpVer(d.info.version, ex.version); return c > 0 ? 'update' : c === 0 ? 'installed' : 'old';
+  },
+  updates() { return this.discovered().filter((d) => this.discState(d) === 'update'); },
   async fetchAtt(rec, a, onProg) {
     const f = Store.from.get(rec.id);
     const bytes = await Blobs.plain(a, rec.b, f ? [f] : [], onProg);
     const p = await this.parse(bytes);
     const m = this.metaOf(p); m.size = bytes.length;
     this.meta.set(a.h, m); if (this.meta.size > 500) this.meta.delete(this.meta.keys().next().value);
+    this.metaVer++; clearTimeout(this.metaT); this.metaT = setTimeout(() => kvSet('appMeta', [...this.meta]), 2000);
     return p;
   },
 

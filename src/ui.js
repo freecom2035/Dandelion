@@ -82,7 +82,7 @@ function authorHtml(pk, size, b) {
 }
 function fileIcon(m) { m = m || ''; return /^image\//.test(m) ? '🖼' : /^audio\//.test(m) ? '🎵' : /^video\//.test(m) ? '🎬' : /pdf/.test(m) ? '📕' : /zip|rar|7z|tar|gzip|compressed/.test(m) ? '🗜' : /^text\//.test(m) ? '📝' : '📄'; }
 const safeName = (n) => (str(n, 120).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || 'file');
-const errText = (e) => { const m = String((e && e.message) || e); return ({ nopeer: t('errNoPeer'), unavailable: t('errUnavailable'), hash: t('errCorrupt'), decrypt: t('errDecrypt'), offline: t('errOffline') })[m] || m; };
+const errText = (e) => { const m = String((e && e.message) || e); return ({ nopeer: t('errNoPeer'), unavailable: t('errUnavailable'), hash: t('errCorrupt'), decrypt: t('errDecrypt'), offline: t('errOffline'), badCore: t('errBadCore'), needLoader: t('errNeedLoader'), sameCore: t('errSameCore') })[m] || m; };
 const pendTag = (r) => (Store.pend.has(r.id) ? `<span class="tag pend" title="${t('pendingTip')}">⏳ ${t('pending')}</span>` : '');
 function setHTML(el, h) { if (el && el._h !== h) { el._h = h; el.innerHTML = h; return true; } return false; }
 
@@ -167,6 +167,8 @@ async function prepareAttachment(file, b) {
   }
   if (!bytes) { if (file.size > C.MAX_FILE) throw new Error('tooBig'); bytes = new Uint8Array(await file.arrayBuffer()); }
   if (bytes.length > C.MAX_FILE) throw new Error('tooBig');
+  let hint = null;
+  if (mime === APP_MIME) try { const p = await Apps.parse(bytes); hint = { k: appKeyOf(p.name, p.pub), v: p.version }; if (p.parent) hint.p = p.parent; } catch { /* not a valid package: a plain file */ }
   const prev = isImgMime(mime) ? URL.createObjectURL(new Blob([bytes], { type: mime })) : null;
   let stored = bytes; const pi = App.priv[b];
   if (pi) { const n = rnd(24), box = nacl.secretbox(bytes, n, unhex(pi.k)); stored = new Uint8Array(24 + box.length); stored.set(n); stored.set(box, 24); }
@@ -175,6 +177,7 @@ async function prepareAttachment(file, b) {
   if (prev) Blobs.urls.set(h, prev);
   const att = { h, n: name, m: str(mime, 80), s: stored.length };
   if (iw && ih) { att.iw = iw; att.ih = ih; }
+  if (hint) att.app = hint;
   return { att, prev };
 }
 
@@ -189,7 +192,7 @@ function attHtml(rec) {
   const imgs = all.filter((a) => isImgMime(a.m)), files = all.filter((a) => !isImgMime(a.m));
   let h = '';
   if (imgs.length) h += `<div class="gal ${imgs.length === 1 ? 'one' : ''}">${imgs.map((a) => imgBox(a, rec)).join('')}</div>`;
-  if (files.length) h += `<div class="files">${files.map((a) => (isAppAtt(a) ? UI.dappCard(a, rec, Apps.meta.get(a.h) || null, false) : `<div class="file"><div class="fi">${isPlatformAtt(a) ? '✿' : fileIcon(a.m)}</div><div class="grow" style="min-width:0"><div class="ell">${esc(safeName(a.n))}</div><div class="small muted">${fmtSize(a.s)} · ${esc(str(a.m, 60))}${isPlatformAtt(a) ? ` · <span class="tag ac" title="${esc(t('platformPkgTip'))}">✿ ${t('platformPkg')}</span>` : ''}</div><div class="prog hidden"><i></i></div></div><button class="btn sm" data-act="dl" data-h="${a.h}" data-e="${rec.id}">⬇ ${t('download')}</button></div>`)).join('')}</div>`;
+  if (files.length) h += `<div class="files">${files.map((a) => (isAppAtt(a) ? UI.dappCard(a, rec, Apps.meta.get(a.h) || null, false, appHint(a)) : `<div class="file"><div class="fi">${isPlatformAtt(a) ? '✿' : fileIcon(a.m)}</div><div class="grow" style="min-width:0"><div class="ell">${esc(safeName(a.n))}</div><div class="small muted">${fmtSize(a.s)} · ${esc(str(a.m, 60))}${isPlatformAtt(a) ? ` · <span class="tag ac" title="${esc(t('platformPkgTip'))}">✿ ${t('platformPkg')}</span>` : ''}</div><div class="prog hidden"><i></i></div></div>${isPlatformAtt(a) ? `<button class="btn sm" data-act="coreAtt" data-h="${a.h}" data-e="${rec.id}" title="${esc(t('coreFromPostTip'))}">⬆ ${t('coreFromPost')}</button>` : ''}<button class="btn sm" data-act="dl" data-h="${a.h}" data-e="${rec.id}">⬇ ${t('download')}</button></div>`)).join('')}</div>`;
   return h;
 }
 function actsHtml(r, isRoot) {
@@ -289,7 +292,8 @@ const UI = {
     const n = rl ? rl.n : Net.active().length, st = Net.relay ? (rl ? rl.st : 'connecting') : !Net.ready() && Nos.ready() ? 'nostr' : Net.state;
     const dot = st === 'on' ? (n ? 'ok' : 'warn') : st === 'connecting' || st === 'nostr' ? 'warn' : 'bad';
     const txt = (st === 'on' ? (n ? t('onlinePeers', { n }) : t('searchingPeers')) : st === 'nostr' ? t('nostrOnly', { n }) : st === 'connecting' ? t('connecting') : t('offlineLocal')) + (Net.relay ? ' · ' + t('relayTab') : '');
-    setHTML(el, `<span class="dot ${dot}"></span><span class="grow ell">${txt}</span>${Store.pend.size ? `<span class="tag pend">⏳ ${Store.pend.size}</span>` : ''}`);
+    const up = Upd.cur && Upd.ready(); el.dataset.tab = up ? 'about' : 'network';
+    setHTML(el, `<span class="dot ${dot}"></span><span class="grow ell">${txt}</span>${Store.pend.size ? `<span class="tag pend">⏳ ${Store.pend.size}</span>` : ''}${up ? `<span class="tag ac" title="${esc(t('coreReady', { v: up.v }))}">⬆ v${esc(up.v)}</span>` : ''}`);
     setHTML($('#meBtn'), `${avatar(App.me.pk, 30)}<div style="min-width:0"><div class="ell"><b>${esc(nameOf(App.me.pk))}</b></div><div class="small muted mono">#${App.me.pk.slice(0, 8)}</div></div>`);
   },
   renderSide() {
@@ -491,6 +495,7 @@ const UI = {
     if (k === 'nostr' || k === 'nostrRelays') { if (App.settings.nostr === false) Nos.stop(); else Nos.restart(); }
     if (k === 'replicate' && el.checked) Rep.scanAll();
     if (k === 'cacheMB') Blobs.evict();
+    if (k === 'updGithub' && el.checked) Upd.checkGithub().catch(() => {});
     this.netChanged();
   },
   onClick(e) {

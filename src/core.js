@@ -1,12 +1,12 @@
 'use strict';
 /* Dandelion — decentralized app platform (forum + plugin apps) on NKN. Reference client of protocol `dandelion/1`;
-   spec: element #dandelion-spec (also Settings → About). Source: https://github.com/freecom2035/Dandelion */
-const ORIGINAL_HTML = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+   spec: element #dandelion-spec (also Settings → About). Source: https://github.com/freecom2035/Dandelion
+   This code is the platform core (§19); the static loader in the HTML file starts it via DL_BOOT. */
 
 const REPO_URL = 'https://github.com/freecom2035/Dandelion';
 const C = {
   DP: 1,
-  APP: 'dandelion-html/2.0.0',
+  APP: 'dandelion-html/2.1.0',
   CAPS: ['ev1', 'sum2', 'blob1', 'pex1', 'rdv1', 'app1'],
   TOPIC: 'dandelion-bbs-v1',
   SUB_DURS: [400000, 100000, 65535],
@@ -40,7 +40,7 @@ const C = {
   MAX_SCOPES: 300,
   BUCKET_SPLIT: 2000,
 };
-const DEF_SETTINGS = { lang: 'auto', theme: 'auto', topicSub: true, rdv: true, replicate: true, cacheMB: 512, storeMB: 0, nostr: true, nostrRelays: '' };
+const DEF_SETTINGS = { lang: 'auto', theme: 'auto', topicSub: true, rdv: true, replicate: true, cacheMB: 512, storeMB: 0, nostr: true, nostrRelays: '', updAuto: true, updGithub: true };
 const storeBudget = () => (App.settings.storeMB || ((navigator.deviceMemory || 8) <= 4 ? 12 : 24)) * 1048576;
 const HEX64 = /^[0-9a-f]{64}$/, HEX128 = /^[0-9a-f]{128}$/;
 const ADDR = /^[A-Za-z0-9_-]{1,32}\.[0-9a-f]{64}$/;
@@ -780,7 +780,7 @@ const Blobs = {
   },
   async serve(m) {
     if (typeof m.h !== 'string' || !HEX64.test(m.h) || !Number.isSafeInteger(m.o) || !Number.isSafeInteger(m.l) || m.o < 0 || m.l <= 0 || m.l > 131072) return { t: 'err', e: 'bad' };
-    const b = await this.getBytes(m.h); if (!b) return { t: 'bno', h: m.h };
+    const b = (await this.getBytes(m.h)) || (await Upd.bytes(m.h)); if (!b) return { t: 'bno', h: m.h };
     return { t: 'bdat', h: m.h, o: m.o, s: b.length, d: b64(b.subarray(m.o, m.o + m.l)) };
   },
 };
@@ -849,6 +849,8 @@ const Tabs = {
       this.send({ t: 'bd', q: m.q, ok });
     } else if (m.t === 'bd') {
       const w = this.wait.get(m.q); if (w) { this.wait.delete(m.q); w(m.ok); }
+    } else if (m.t === 'core') {
+      Upd.onTab();
     } else if (m.t === 'apps' && Hooks.appsChanged) {
       await Hooks.appsChanged();
     } else if (m.t === 'net' && Net.relay) {
@@ -993,9 +995,19 @@ async function importSnapshot() {
     toast(t('snapImported', { n: r.added }), 'ok');
   } catch (e) { log('snapshot', e); }
 }
+/* the file as it is shared: the static shell (§19) carrying the core that runs now */
+function platformHtml() {
+  const B = window.DL_BOOT;
+  if (!B) return '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+  if (B.src === 'embedded') return B.shell;
+  const core = B.text.replace(/</g, '\\u003c'), spec = String(B.pkg.spec || ''), h = typeof Upd !== 'undefined' && Upd.cur ? Upd.cur.h : '';
+  return B.shell.replace(/(<script[^>]*id="dandelion-core"[^>]*>)[\s\S]*?(<\/script>)/, (_, a, b) => a + core + b)
+    .replace(/(<script[^>]*id="dandelion-spec"[^>]*>)[\s\S]*?(<\/script>)/, (_, a, b) => a + '\n' + spec + '\n' + b)
+    .replace(/Build: [^\n]*/, () => 'Build: ' + B.pkg.version + ' core-sha256:' + h);
+}
 function exportSnapshotHtml(pack) {
   const json = JSON.stringify(pack).replace(/</g, '\\u003c');
-  return ORIGINAL_HTML.replace(/(<script[^>]*id="dandelion-snapshot"[^>]*>)[\s\S]*?(<\/script>)/, (_, a, b) => a + json + b);
+  return platformHtml().replace(/(<script[^>]*id="dandelion-snapshot"[^>]*>)[\s\S]*?(<\/script>)/, (_, a, b) => a + json + b);
 }
 function download(name, data, type) {
   const u = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: type || 'application/octet-stream' }));

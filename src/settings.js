@@ -112,8 +112,8 @@ Object.assign(UI, {
         <label class="f">${t('theme')}</label><div class="seg" id="thSeg">${['auto', 'dark', 'light'].map((x) => `<button data-v="${x}" class="${App.settings.theme === x ? 'on' : ''}">${t('theme_' + x)}</button>`).join('')}</div>`;
       $('#thSeg').onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; App.settings.theme = b.dataset.v; saveSettings(); applyTheme(); for (const x of b.parentElement.children) x.classList.toggle('on', x === b); };
     } else if (tab === 'about') {
-      const spec = ($('#dandelion-spec') || {}).textContent || '';
-      el.innerHTML = `<div class="box2"><b>Dandelion</b> <span class="mono">${C.APP}</span> · <span class="mono">dandelion/1</span><div class="small" style="margin-top:6px">${t('aboutText')}</div>
+      const spec = specText();
+      el.innerHTML = `<div id="coreBox">${Upd.html()}</div><div class="box2"><b>Dandelion</b> <span class="mono">${C.APP}</span> · <span class="mono">dandelion/1</span><div class="small" style="margin-top:6px">${t('aboutText')}</div>
           <div class="small" style="margin-top:6px">${t('sourceCode')}: <a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">${REPO_URL}</a></div></div>
         <div class="box2"><h4>🧩 ${t('appPlatform')}</h4><div class="small">${md(t('appsIntro'))}</div><div class="small" style="margin-top:6px">${md(t('appsDevIntro'))}</div></div>
         <div class="box2 small">${t('licenses')}</div>
@@ -209,12 +209,14 @@ Object.assign(UI, {
       case 'unblock': App.blocked.delete(el.dataset.pk); await saveApp('blocked'); Store.ver++; this.renderTab('identity'); this.renderAll(); break;
       case 'unmute': await Guard.readmit(el.dataset.pk); Tabs.kv(); setHTML($('#netDyn'), netDynHtml()); this.renderAll(); break;
       case 'untrust': App.trusted.delete(el.dataset.pk); await saveApp('trusted'); Guard.ver++; Guard._known = null; Tabs.kv(); setHTML($('#netDyn'), netDynHtml()); this.renderAll(); break;
-      case 'dlSpec': download('dandelion-protocol-v1.md', ($('#dandelion-spec') || {}).textContent || '', 'text/markdown'); break;
+      case 'dlSpec': download('dandelion-protocol-v1.md', specText(), 'text/markdown'); break;
+      default: await Upd.act(a, el);
     }
   },
 });
 
 /* ---------- boot ---------- */
+const specText = () => (window.DL_BOOT && DL_BOOT.pkg.spec) || ($('#dandelion-spec') || {}).textContent || '';
 async function acquireDevice() {
   let id = await kvGet('device', null);
   if (!id || !/^d1-[0-9a-f]{8}$/.test(id)) { id = 'd1-' + hex(rnd(4)); await kvSet('device', id); }
@@ -257,7 +259,9 @@ async function main() {
   await Guard.init(); await Store.load(); await Blobs.init();
   Tabs.init();
   await Apps.init();
+  Upd.init().catch((e) => log('updates', e));
   UI.init();
+  if (window.DL_BOOT) DL_BOOT.ok();
   if (App.memOnly) toast(t('memOnly'), 'bad');
   await importSnapshot();
   Store.enforceSoon();
