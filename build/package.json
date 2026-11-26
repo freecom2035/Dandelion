@@ -1,0 +1,15 @@
+{
+  "name": "dandelion-bbs-build",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Vendored SDKs inlined into dandelion-bbs.html by ../build.mjs",
+  "scripts": {
+    "build": "node ../build.mjs",
+    "test": "node test-core.mjs"
+  },
+  "license": "GPL-3.0-only",
+  "dependencies": {
+    "nkn-sdk": "1.3.6",
+    "tweetnacl": "1.0.3"
+  }
+}

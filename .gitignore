@@ -1,0 +1,7 @@
+.DS_Store
+build/node_modules/
+build/nkn/
+build/nacl/
+build/*.tgz
+build/*.log
+build/tests.done
