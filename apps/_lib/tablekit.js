@@ -386,14 +386,15 @@ const TK = (() => {
     /* ----- host: starting hands, timeouts ----- */
     async function maybeBegin() {
       const t = K.tb; if (!t || !t.isHost || !t.attached || t.play || K.beginning) return;
-      if (t.seats.some((x) => !x)) return;
-      if (!t.seats.every((x) => isBot(x) || t.ready.includes(x))) return;
+      const sat = t.seats.filter(Boolean);
+      if (sat.length < Math.max(1, t.min || t.seats.length) || !sat.some((x) => !isBot(x))) return;
+      if (!sat.every((x) => isBot(x) || t.ready.includes(x))) return;
       if (Date.now() - K.beginAt < 1500) return;
       K.beginning = true;
       try {
         const h = await dapp.table.begin();
         reset(h); K.sec_loaded = true;
-        const seats = t.seats.slice();
+        const seats = t.seats.filter(Boolean);
         const c = K.carry || (await dapp.table.stash.get(stashKey('carry')).catch(() => null));
         const carry = c && c.mode === t.mode && c.seats === seats.join() ? c.v : null;
         dropOld(h);

@@ -25,7 +25,7 @@ function tableOwner(key) {
 const Rooms = {
   own: new Map(), mem: new Map(), beacons: new Map(), relayed: new Map(), greeted: new Map(), timer: 0, lastBeacon: 0,
   pkOf: (addr) => addr.slice(addr.lastIndexOf('.') + 1),
-  avail() { if (Net.relay) throw new Error('relayTab'); if (!Net.ready()) throw new Error('offline'); },
+  avail() { if (Net.relay) throw new Error('relayTab'); if (!Net.up()) throw new Error('offline'); },
   appPeers(n, except) { return Net.pick(n * 3, except).filter((a) => { const p = Net.peers.get(a); return p && p.caps && p.caps.includes('app1'); }).slice(0, n); },
   nBeacons() { let n = 0; for (const m of this.beacons.values()) n += m.size; return n; },
   pks: (a) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && HEX64.test(x)).slice(0, TB.MAX) : []),
@@ -62,11 +62,12 @@ const Rooms = {
     if (!/^[0-9a-f]{16}$/.test(room) || !ADDR.test(host)) throw new Error('badRoom');
     if (host === Net.addr) throw new Error('ownRoom');
     if (this.mem.has(room)) throw new Error('already');
-    const res = await Net.req(host, { t: 'room', op: 'join', app, room, pw: pass || undefined }, 15000);
+    const res = await Net.req(host, { t: 'room', op: 'join', app, room, pw: pass || undefined, caps: Net.caps() }, 15000);
+    Net.noteCaps(host, res.caps);
     if (res.t !== 'room' || res.op !== 'welcome') throw new Error(res.op === 'deny' ? str(res.e, 40) || 'denied' : 'noRoom');
     const j = { id: room, app, mine: false, inst: null, host, hostPk: this.pkOf(host), members: this.pks(res.members), meta: res.meta ?? null, seen: Date.now(), tb: null, chat: [], pass: pass || '' };
     if (res.tb) { j.tb = this.cleanTb(res.tb); if (!j.tb) throw new Error('badRoom'); j.stash = new Map(); j.stashSz = 0; j.chat = this.cleanChat(res.chat); }
-    this.mem.set(room, j); this.ensure();
+    this.mem.set(room, j); if (j.tb) this.chanSync(j); this.ensure();
     return j;
   },
   roomOf(inst, id) { const r = this.own.get(id) || this.mem.get(id); if (!r || r.inst !== inst || r.tb) throw new Error('noRoom'); return r; },
@@ -83,6 +84,7 @@ const Rooms = {
     if (o) {
       for (const addr of o.members.keys()) Net.sendNo(addr, { t: 'room', op: 'close', app: o.app, room: id, why });
       this.own.delete(id); if (o.inst) o.inst.rooms.delete(id); this.ended(o, why || 'left');
+      Nos.beacons(this.beaconMsgs());
     }
     const j = this.mem.get(id);
     if (j) { Net.sendNo(j.host, { t: 'room', op: 'leave', app: j.app, room: id }); this.mem.delete(id); if (j.inst) j.inst.rooms.delete(id); this.ended(j, why || 'left'); }
@@ -92,6 +94,7 @@ const Rooms = {
   ended(r, why) {
     clearTimeout(r.detT); clearTimeout(r.warnT);
     if (r.tb) {
+      this.chanSync(r);
       if (typeof Voice !== 'undefined' && Voice.r === r) Voice.leave(true);
       if (r.stash) r.stash.clear();
       if (r.inst) Apps.post(r.inst, 'table', { closed: why });
@@ -139,7 +142,7 @@ const Rooms = {
       g: t.g, mode: t.mode, seats, min: Math.max(1, Math.min(seats.length || 1, num(t.min, seats.length))), bots, ready: ids(t.ready, TB.SEATS), away: ids(t.away, TB.SEATS),
       play: Math.max(0, num(t.play, 0)), hand: Math.max(0, num(t.hand, 0)), scores, rounds, voice: this.pks(t.voice), mute: this.pks(t.mute),
       name: str(t.name, 40), vis: t.vis !== false, lock: !!t.lock, max: Math.max(2, Math.min(TB.MAX, num(t.max, 12))), host: typeof t.host === 'string' && HEX64.test(t.host) ? t.host : '',
-      members: this.pks(t.members), rev: num(t.rev, 0),
+      members: this.pks(t.members), rev: num(t.rev, 0), nk: typeof t.nk === 'string' && HEX64.test(t.nk) ? t.nk : '',
     };
   },
   cleanChat(a) { return Array.isArray(a) ? a.slice(-TB.CHAT).filter((c) => c && typeof c.f === 'string' && HEX64.test(c.f) && typeof c.x === 'string').map((c) => ({ f: c.f, x: str(c.x, TB.CHAT_LEN), at: Number.isSafeInteger(c.at) ? c.at : Date.now() })) : []; },
@@ -147,7 +150,7 @@ const Rooms = {
     const md = modesOf(Apps.reg[g])[mode]; if (!md) throw new Error('badMode');
     return {
       g, mode, seats: Array(md.seats).fill(null), min: md.min, bots: {}, ready: [], away: [], play: 0, hand: 0, scores: {}, rounds: [], voice: [], mute: [],
-      name: str(p.name, 40), vis: p.vis !== false, lock: !!p.lock, max: Math.max(md.seats, Math.min(TB.MAX, Number.isSafeInteger(p.max) ? p.max : 12)), host: App.me.pk, members: [], rev: 0,
+      name: str(p.name, 40), vis: p.vis !== false, lock: !!p.lock, max: Math.max(md.seats, Math.min(TB.MAX, Number.isSafeInteger(p.max) ? p.max : 12)), host: App.me.pk, members: [], rev: 0, nk: hex(rnd(32)),
     };
   },
   checkGame(owner, g, mode) {
@@ -234,7 +237,7 @@ const Rooms = {
         if (!host || !HEX64.test(c.pk || '') || c.pk === App.me.pk) return false;
         for (const [addr, x] of r.members) if (x.pk === c.pk) { Net.sendNo(addr, { t: 'room', op: 'close', app: r.app, room: r.id, why: 'kicked' }); r.members.delete(addr); }
         if (!t.play) freeSeat(c.pk); else if (t.seats.includes(c.pk) && !t.away.includes(c.pk)) t.away.push(c.pk);
-        t.voice = t.voice.filter((x) => x !== c.pk); break;
+        t.voice = t.voice.filter((x) => x !== c.pk); t.nk = hex(rnd(32)); break;
       }
       case 'mute': { if (!host || !HEX64.test(c.pk || '')) return false; t.mute = t.mute.filter((x) => x !== c.pk); if (c.on) t.mute.push(c.pk); break; }
       case 'game': {
@@ -299,8 +302,21 @@ const Rooms = {
     }
     const v = r.stash.get(k); return v === undefined ? null : JSON.parse(v);
   },
+  /* the table's Nostr channel (§8.7) follows its current key */
+  chanSync(r) {
+    const nk = r.tb && this.alive(r) ? r.tb.nk : '';
+    if (r.chan === nk) return;
+    if (r.chan) Nos.chanOff(r.chan);
+    r.chan = nk;
+    if (nk) Nos.chanOn(nk, (from, d) => this.onChan(r, from, d));
+  },
+  onChan(r, from, d) {
+    if (!this.alive(r) || !r.tb || !d || typeof d !== 'object') return;
+    if (d.o === 'vo' && r.tb.voice.includes(from) && !r.tb.mute.includes(from) && Array.isArray(d.f) && typeof Voice !== 'undefined')
+      Voice.onFrames(r, from, Number.isSafeInteger(d.q) ? d.q : 0, d.f.filter((s) => typeof s === 'string' && s.length <= 600).slice(0, 30));
+  },
   pushTb(r) {
-    const t = r.tb;
+    const t = r.tb; this.chanSync(r);
     if (r.mine) {
       t.members = this.memberList(r); t.host = App.me.pk; t.rev++;
       for (const addr of r.members.keys()) Net.sendNo(addr, { t: 'room', op: 'tb', app: r.app, room: r.id, tb: t });
@@ -321,7 +337,8 @@ const Rooms = {
     UI.tableChat && UI.tableChat(r, c);
   },
   voSend(r, q, f) {
-    if (!this.alive(r) || !Net.ready()) return;
+    if (!this.alive(r) || !Net.up()) return;
+    if (r.tb.nk) Nos.chanSend(r.tb.nk, { o: 'vo', q, f }, true);
     if (r.mine) this.voRelay(r, App.me.pk, q, f, '');
     else Net.sendNo(r.host, { t: 'room', op: 'vo', app: r.app, room: r.id, q, f });
   },
@@ -342,7 +359,8 @@ const Rooms = {
       const x = o.members.get(src);
       switch (m.op) {
         case 'join': {
-          const welcome = () => ({ t: 'room', op: 'welcome', members: this.memberList(o), meta: o.meta, tb: o.tb || undefined, chat: o.tb ? o.chat.slice(-30) : undefined });
+          const welcome = () => ({ t: 'room', op: 'welcome', members: this.memberList(o), meta: o.meta, tb: o.tb || undefined, chat: o.tb ? o.chat.slice(-30) : undefined, caps: Net.caps() });
+          Net.noteCaps(src, m.caps);
           if (x) return welcome();
           if (App.blocked.has(pk) || Guard.isMuted(pk)) return { t: 'room', op: 'deny', e: 'closed' };
           if (!o.tb && !o.open) return { t: 'room', op: 'deny', e: 'closed' };
@@ -414,7 +432,7 @@ const Rooms = {
     o.members.delete(addr);
     if (o.tb) {
       const t = o.tb;
-      t.voice = t.voice.filter((y) => y !== x.pk);
+      t.voice = t.voice.filter((y) => y !== x.pk); t.nk = hex(rnd(32));
       if (t.seats.includes(x.pk)) { if (t.play) { if (!t.away.includes(x.pk)) t.away.push(x.pk); } else { t.seats[t.seats.indexOf(x.pk)] = null; t.ready = t.ready.filter((y) => y !== x.pk); } }
       this.lastBeacon = 0; this.pushTb(o);
       return;
@@ -434,11 +452,11 @@ const Rooms = {
   async query(app) {
     this.avail();
     if (!Gov.take('rqout', 12)) return this.beaconList(app).length;
-    const peers = this.appPeers(6);
-    await Promise.allSettled(peers.map(async (a) => {
+    const peers = Net.ready() ? this.appPeers(6) : [];
+    await Promise.allSettled([Nos.query(app), ...peers.map(async (a) => {
       const r = await Net.req(a, { t: 'room', op: 'q', apps: [app] }, 5000);
       if (r && r.t === 'room' && r.op === 'list' && Array.isArray(r.rooms)) for (const b of r.rooms.slice(0, 40)) this.addBeacon(b, a, 1);
-    }));
+    })]);
     return this.beaconList(app).length;
   },
   cleanBeaconTb(x) {
@@ -489,8 +507,9 @@ const Rooms = {
   },
   beacon() {
     this.lastBeacon = Date.now();
-    if (!Net.ready()) return;
-    const ms = this.beaconMsgs(); if (!ms.length) return;
+    const ms = this.beaconMsgs();
+    Nos.beacons(ms);
+    if (!Net.ready() || !ms.length) return;
     const to = this.appPeers(8);
     for (const m of ms) for (const a of to) Net.sendNo(a, m);
     for (const a of to) this.greeted.set(a, this.lastBeacon);

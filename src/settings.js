@@ -1,5 +1,5 @@
 /* ---------- settings ---------- */
-const SRC_LABEL = () => ({ topic: t('srcTopic'), rdv: t('srcRdv'), pex: t('srcPex'), manual: t('srcManual'), inbound: t('srcInbound'), pack: t('srcPack'), dial: t('srcPex') });
+const SRC_LABEL = () => ({ nostr: 'Nostr', topic: t('srcTopic'), rdv: t('srcRdv'), pex: t('srcPex'), manual: t('srcManual'), inbound: t('srcInbound'), pack: t('srcPack'), dial: t('srcPex') });
 function guardHtml() {
   const now = Date.now(), muted = Object.entries(Guard.muted).filter(([, u]) => u > now).slice(0, 30), tr = [...App.trusted].slice(0, 50);
   const row = (pk, act, label) => `<div class="row" style="padding:3px 0">${authorHtml(pk, 20)}<span class="grow"></span><button class="btn sm" data-act="${act}" data-pk="${pk}">${label}</button></div>`;
@@ -7,6 +7,17 @@ function guardHtml() {
     <div class="kv" style="margin-top:8px"><div>${t('filteredN')}</div><div>${Guard.nRej}${Gov.dropped ? ' · ' + t('throttledN', { n: Gov.dropped }) : ''}</div></div>
     <div class="small" style="margin-top:8px"><b>${t('mutedUsers')}</b></div>${muted.map(([pk]) => row(pk, 'unmute', t('unmute'))).join('') || `<div class="small muted">${t('none')}</div>`}
     <div class="small" style="margin-top:8px"><b>${t('trustedUsers')}</b></div>${tr.map((pk) => row(pk, 'untrust', t('untrust'))).join('') || `<div class="small muted">${t('none')}</div>`}</div>`;
+}
+function nostrHtml(dot) {
+  const st = Nos.status(), on = App.settings.nostr !== false;
+  const list = st.relays.map((r) => `<div class="pi">${dot(r.open, !r.open && r.fails < 3)}<span class="mono grow ell">${esc(r.u)}</span><span class="muted">${r.open ? t('connected') : r.fails ? t('failed') : t('connecting')}</span></div>`).join('');
+  return `<h4>${t('nostrTitle')}</h4><div class="box2">
+      <div class="layer">${dot(on && st.open, on)}<div class="grow"><b>${t('nostrLayer')}</b><div class="small muted">${t('nostrDesc')}</div>
+        <div class="small">${on ? t('nostrState', { n: st.open, m: Nos.WANT, i: st.nIn, o: st.nOut }) : t('disabled')}</div></div><label class="switch"><input type="checkbox" data-set="nostr" ${on ? 'checked' : ''}><span></span></label></div>
+      ${on && list ? `<div class="plist" style="margin-top:6px">${list}</div>` : ''}
+      <label class="f" style="margin-top:8px">${t('nostrRelays')}</label>
+      <textarea class="inp mono" rows="2" data-set="nostrRelays" placeholder="${esc(Nos.RELAYS.join(' '))}">${esc(App.settings.nostrRelays || '')}</textarea>
+      <div class="small muted">${t('nostrRelaysDesc')}</div></div>`;
 }
 function netDynHtml() {
   if (Net.relay) return `<div class="box2"><b>${t('otherTabNet')}</b><div class="small muted">${t('otherTabNetDesc')}</div><div class="small" style="margin-top:6px">${t('livePeers')}: ${Tabs.net && Date.now() - Tabs.net.at < 15000 ? Tabs.net.n : '—'}</div></div>${guardHtml()}`;
@@ -27,6 +38,7 @@ function netDynHtml() {
       <div>${t('livePeers')}</div><div>${act.length} / ${Net.peers.size}${Net.syncing.size ? ` · <span class="spin"></span> ${t('syncing')}` : ''}</div>
       <div>${t('pendingOut')}</div><div>${Store.pend.size}</div>
     </div><div class="small muted" style="margin-top:8px">${t('myAddressDesc')}</div></div>
+    ${nostrHtml(dot)}
     <h4>${t('discovery')}</h4>
     <div class="box2">
       <div class="layer">${dot(k.subState === 'ok' || (tp && tp.n), App.settings.topicSub && k.subState !== 'paid')}<div class="grow"><b>${t('layerTopic')}</b><div class="small muted">${t('layerTopicDesc')}</div><div class="small">${t('subscription')}: ${sub} · ${t('directory')}: ${tpTxt}</div></div><label class="switch"><input type="checkbox" data-set="topicSub" ${App.settings.topicSub ? 'checked' : ''}><span></span></label></div>

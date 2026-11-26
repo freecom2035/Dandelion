@@ -67,7 +67,7 @@ Object.assign(UI, {
   tableMembers(r) { return r.mine ? Rooms.memberList(r) : r.tb.members.length ? r.tb.members : r.members; },
   voiceHtml(r) {
     if (!Voice.supported()) return `<div class="tpsec">${t('voice')}</div><div class="small muted">${t('voiceUnsupported')}</div>`;
-    if (!Voice.on || Voice.r !== r) return `<div class="tpsec">${t('voice')}</div><div class="row small"><button class="btn sm" data-act="vcJoin">🎧 ${t('voiceJoin')}</button><span class="muted">${t('voiceHint')}</span></div>`;
+    if (!Voice.on || Voice.r !== r) return `<div class="tpsec">${t('voice')}</div><div class="row small"><button class="btn sm" data-act="vcJoin">🎧 ${t('voiceJoin')}</button><span class="muted">${t(Nos.ready() ? 'voiceHintNos' : 'voiceHint')}</span></div>`;
     const mic = !!Voice.mic, ptt = Voice.mode === 'ptt';
     return `<div class="tpsec">${t('voice')} <span class="muted">${mic ? (ptt ? t('voicePtt') : t('voiceOpen')) : t('voiceListening')}</span></div>
       <div class="row small wrap">${ptt ? `<button class="btn ${Voice.talk ? 'pri' : ''} sm" id="pttBtn" title="${t('voicePttTip')}">🎙 ${Voice.talk ? t('voiceTalking') : t('voiceHold')}</button>` : `<button class="btn sm ${mic ? 'pri' : ''}" data-act="vcMic">${mic ? '🎙 ' + t('voiceMicOn') : '🔇 ' + t('voiceMicOff')}</button>`}

@@ -18,7 +18,7 @@
   Protocol specification (wire protocol, events, app packages, plugin API, upgrade
   path): element #dandelion-spec below (also in the app: Settings → About).
   Wire protocol "dandelion/1" is unchanged from Dandelion BBS 1.x; this file is a
-  drop-in upgrade (same storage, same network). Build: 2026-11-26 app-sha256:d70237091fbb
+  drop-in upgrade (same storage, same network). Build: 2026-11-26 app-sha256:d35313beec95
   Third-party code inlined: nkn-sdk-js 1.3.6 (Apache-2.0), TweetNaCl-js 1.0.3 (Unlicense).
 -->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23f6b93b'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%231a1300'%3E%E2%9C%BF%3C/text%3E%3C/svg%3E">
@@ -540,6 +540,52 @@ Reserved for future use: `edit`, `poll`, `vote`, `report`, `link`, `key`.
   the message for an offline destination. Holding is best-effort; nodes may
   shorten it.
 
+### 7.1 Second transport: Nostr relays (capability `nos1`)
+
+Public [Nostr](https://github.com/nostr-protocol/nips) relays (plain WebSocket
+servers that forward small signed events) are a second, independent path. They
+keep a client usable when NKN is slow, blocked or down, lower voice delay, and
+make discovery faster. Clients connect to a few relays at once (reference: 4 of
+a user-editable list) and advertise `nos1` in `hello.caps` and in room
+`join`/`welcome` (`caps`).
+
+- **Nostr layer**: events are signed with a random secp256k1 key per session
+  (BIP-340), unrelated to the identity. Relays only route; every payload below
+  carries its own end-to-end protection, so a relay can drop or delay messages
+  but cannot read or forge them.
+- **Peer messages** (kind 25070, ephemeral, tag `p = H("dandelion/v1/nostr/inbox/" + pk)`):
+  `content = b64(sender_pk ‖ nonce24 ‖ secretbox(json, nonce, k))` with
+  `k = X25519(x(sk_sender), x(pk_receiver))`, where `x()` maps the Ed25519 keys to
+  X25519 (secret: first 32 bytes of SHA-512(seed); public: `u = (1+y)/(1−y)`).
+  `json = {a: sender address, t: ms, p: wire message (§8) as text, i?: request id, r?: reply to id}`.
+  Receivers check that `a` belongs to `sender_pk`, that `t` is within 90 s and that
+  the nonce is new. The wire message is then handled exactly like one from NKN
+  (source = `a`); a reply goes back with `r`. Messages > 40 000 characters are not
+  sent this way (`err {e: "big"}` for replies).
+- **Choosing the path**: when NKN is down, everything goes over Nostr. Otherwise
+  requests go over NKN and, for peers with `nos1`, also over Nostr after 2.5 s
+  without a reply; room messages (§17.7) to such peers are sent on both at once.
+  Both copies carry the same `mx` (hex ≤ 16); receivers handle a given
+  `(source, mx)` once and answer duplicates with the same reply.
+- **Table channels** (kind 25070, tag `p = H("dandelion/v1/nostr/chan/" + nk)`): `nk` is
+  a random key in the table state (`tb.nk`, never given to apps) that the host
+  replaces whenever a member leaves or is kicked. `content = b64(nonce ‖ secretbox({f: pk, t, d, s}, nonce, H("dandelion/v1/nostr/chankey/" + nk)))`,
+  `s = Ed25519(sk_f, "dandelion-chan/v1\n" + tag + "\n" + t + "\n" + d)`. Used for
+  voice (`d = {o: "vo", q, f}`, §17.12): one event reaches every member, and
+  receivers keep whichever copy of a batch (channel or host relay) arrives first.
+- **Presence** (kind 30078, `d = "dandelion/v1/presence"`, tag
+  `p = H("dandelion/v1/nostr/presence")`, NIP-40 expiration 1 h): `{a, caps, t, s}` with
+  `s = Ed25519(sk, "dandelion-presence/v1\n" + a + "\n" + t)`, published every 20 min.
+  Clients read the last hour of presences as candidate peers (§10.4).
+- **Room beacons** (kind 30078, `d = "dandelion/v1/room/" + room`, tag
+  `p = H("dandelion/v1/nostr/app/" + app key)`, expiration 90 s): `{b, s}` where `b` is
+  the beacon of §17.7 as text and `s = Ed25519(sk_host, "dandelion-beacon/v1\n" + b)`.
+  Closing a room publishes `{…, closed: 1}`. Because relays keep these events, the
+  plaza lists open rooms right away. Hidden tables are never published.
+- **Privacy**: relays see the client's IP address, message sizes and timing, and
+  which inbox/channel tags are used (as NKN nodes see addresses). They never see
+  content. The transport can be switched off in the settings.
+
 ## 8. Wire messages
 
 Every message is `{"dp": 1, "t": "<type>", ...}`. `dp` is the wire major
@@ -548,7 +594,7 @@ and an unsupported `dp` with `{dp:1,t:"err",e:"dp"}`. Unknown fields MUST be ign
 
 | request | reply | notes |
 |---|---|---|
-| `hello {app, caps[], peers[], cnt}` | `hello {...}` | handshake + peer exchange. `caps` e.g. `ev1 sum2 blob1 pex1 rdv1 app1` |
+| `hello {app, caps[], peers[], cnt}` | `hello {...}` | handshake + peer exchange. `caps` e.g. `ev1 sum2 blob1 pex1 rdv1 app1 nos1` |
 | `push {evs[] ≤300}` | `ok {n}` | new events. MAY be sent with `noReply` and holding |
 | `sum {bs[] ≤300, all?}` | `sum {v:2, d: {scope: [count, xor, hz]}}` | digest per **scope** (§9) the responder holds, for the scopes in `bs`; with `all: true` also for its other scopes (≤ 300 total) |
 | `dsum {b, from}` | `dsum {d: {day: [count, xor]}}` | per-day digests of scope `b` for days ≥ `from` |
@@ -628,6 +674,8 @@ file can use all of them and is therefore the most robust way to run.
   events by §3.1.
 
 ### 10.4 Other layers
+- **Nostr presence** (§7.1): signed presences kept by public relays for an hour;
+  also works when NKN cannot be reached at all.
 - **Peer exchange**: `hello`/`peers` carry up to 20 recently live peers.
 - **Local cache** of peers and NKN endpoints from previous sessions.
 - **Manual**: users can paste a peer base address or an NKN endpoint.
@@ -1004,7 +1052,7 @@ leaving it. The platform, not the game, keeps everything around the game.
   (id → name), `ready`, `away`, `play` (current hand number, 0 = idle), `hand`,
   `scores` (seat id → total), `rounds` (≤ 30 recent results), `voice`, `mute`,
   `name`, `vis`, `lock`, `max` (members including spectators, ≤ 16), `host`,
-  `members`, `rev`. Members who are not seated are spectators: they see the
+  `members`, `rev`, `nk` (channel key, §7.1; never given to apps). Members who are not seated are spectators: they see the
   game and can chat and talk.
 - **Requests** (`ctl.c.a`): anyone: `sit {s}`, `stand`, `ready {on}`, `voice {on}`,
   `agree {hand, h}`; host only: `bot {s, name}`, `unbot {s}`, `kick {pk}`,
@@ -1019,6 +1067,9 @@ leaving it. The platform, not the game, keeps everything around the game.
   `hand`) and later `table.end {d, sum}`: `d` = seat id → integer score change,
   `sum` a short text. The round is stored with `players`, `h = SHA-256(canonical(d))`,
   `ok = [host]` and `bot` (true if a bot played; such rounds are for fun only).
+  The reference kit (`apps/_lib/tablekit.js`) starts a hand once at least `min`
+  seats are filled, one of them by a human, and every seated human is ready;
+  only the filled seats play (games with a fixed player count set `min = seats`).
   Each other player's game calls `table.agree {hand, d}` after verifying the hand
   itself; the platform sends `agree` with the hash, and the host adds it to `ok`
   only if it matches. Players who leave during a hand are marked `away`; their
@@ -1040,8 +1091,10 @@ leaving it. The platform, not the game, keeps everything around the game.
 Push-to-talk (default) or open mic with a level gate. Audio is Opus encoded
 with WebCodecs (48 kHz mono, ~20 kbit/s). Packets are batched every ~200 ms into
 `vo {q, f: [base64 packet ≤ 400 bytes] ≤ 30}` and relayed by the host to every
-member in `tb.voice`. Nobody connects directly, so no IP address is exposed;
-the price is about one second of delay. The host can mute members (chat and
+member in `tb.voice`. With the Nostr transport (§7.1) the same batches also go
+over the table channel (one hop less); receivers play whichever
+copy arrives first. Nobody connects directly, so no IP address is exposed to
+other members. The host can mute members (chat and
 voice). Everything (microphone, encoder, decoders, audio context) is released
 when the user leaves voice or the table.
 
@@ -1197,7 +1250,7 @@ const C = {
   MAX_SCOPES: 300,
   BUCKET_SPLIT: 2000,
 };
-const DEF_SETTINGS = { lang: 'auto', theme: 'auto', topicSub: true, rdv: true, replicate: true, cacheMB: 512, storeMB: 0 };
+const DEF_SETTINGS = { lang: 'auto', theme: 'auto', topicSub: true, rdv: true, replicate: true, cacheMB: 512, storeMB: 0, nostr: true, nostrRelays: '' };
 const storeBudget = () => (App.settings.storeMB || ((navigator.deviceMemory || 8) <= 4 ? 12 : 24)) * 1048576;
 const HEX64 = /^[0-9a-f]{64}$/, HEX128 = /^[0-9a-f]{128}$/;
 const ADDR = /^[A-Za-z0-9_-]{1,32}\.[0-9a-f]{64}$/;
@@ -2409,12 +2462,14 @@ const Net = {
   connecting: false, lastDial: 0, lastSync: 0, lastTopic: 0, lastVisit: 0, onlineAt: 0, notReady: 0,
   syncing: new Set(), fwd: [], fwdT: 0, slowQ: [], slowT: 0, savePeersT: 0, visiting: false,
   layer: { topic: null, rdv: null },
-  relay: false, intro: new Map(), sm: new Map(), lonelySince: 0, lastDecay: 0,
+  relay: false, intro: new Map(), sm: new Map(), lonelySince: 0, lastDecay: 0, mx: new Map(),
 
   async init() {
     for (const p of await DB.all('peers')) if (ADDR.test(p.addr)) this.peers.set(p.addr, Object.assign(p, { live: 0, dialing: false }));
     this.nodes = (await kvGet('nodes', [])).filter((n) => n && normNode(n.u));
     this.kv = await kvGet('net', {});
+    this.addr = this.addr || (this.devId ? this.devId + '.' : '') + App.me.pk;
+    Nos.start();
     this.connect();
     setInterval(() => this.tick(), 4000);
   },
@@ -2422,6 +2477,11 @@ const Net = {
   saveNodes() { kvSet('nodes', this.nodes); },
   setState(s) { if (this.state !== s) { this.state = s; UI.netChanged(); } },
   ready() { try { return !this.relay && !!this.c && this.c.readyClientIDs().length > 0; } catch { return false; } },
+  /* some transport is up: NKN, or the Nostr relays (§8.7) */
+  up() { return this.ready() || (!this.relay && Nos.ready()); },
+  caps() { return Nos.on ? [...C.CAPS, 'nos1'] : C.CAPS; },
+  pkOf: (addr) => addr.slice(addr.lastIndexOf('.') + 1),
+  noteCaps(addr, caps) { const p = Array.isArray(caps) && this.addPeer(addr, 'inbound'); if (p) p.caps = caps.slice(0, 20).map((x) => str(x, 20)); },
   active() { const now = Date.now(); return [...this.peers.values()].filter((p) => p.live > now - C.LIVE_MS); },
   /* bounded fan-out: prefer peers we dialled ourselves (harder to eclipse) and peers that have been useful */
   pick(n, except) {
@@ -2589,7 +2649,7 @@ const Net = {
     const n = (this.bad.get(src) || 0) + 1; this.bad.set(src, n);
     if (n === 50) log('ignoring peer sending invalid data', src, why);
   },
-  helloMsg() { return { t: 'hello', app: C.APP, caps: C.CAPS, peers: this.sample(20), cnt: Store.ev.size }; },
+  helloMsg() { return { t: 'hello', app: C.APP, caps: this.caps(), peers: this.sample(20), cnt: Store.ev.size }; },
   /* Dial candidates round-robin across the source that introduced them (manual, topic, rendezvous,
      each introducing peer …) so that no single introducer can fill all of our outbound slots. */
   dialSome() {
@@ -2607,7 +2667,7 @@ const Net = {
     for (const p of cands) this.hello(p.addr);
   },
   async hello(addr) {
-    const p = this.addPeer(addr, 'dial') || this.peers.get(addr); if (!p || p.dialing || !this.ready()) return false;
+    const p = this.addPeer(addr, 'dial') || this.peers.get(addr); if (!p || p.dialing || !this.up()) return false;
     p.dialing = true;
     try {
       const r = await this.req(addr, this.helloMsg(), 12000);
@@ -2620,17 +2680,37 @@ const Net = {
   },
 
   /* messaging */
-  async req(addr, m, timeout = 15000) {
-    if (!this.ready()) throw new Error('offline');
-    const r = await this.c.send(addr, JSON.stringify(Object.assign({ dp: C.DP }, m)), { responseTimeout: timeout });
-    if (r == null) throw new Error('noreply');
-    const o = JSON.parse(typeof r === 'string' ? r : td.decode(r));
-    if (!o || typeof o !== 'object' || typeof o.t !== 'string') throw new Error('bad reply');
-    return o;
+  /* NKN first; when the peer also listens on Nostr and NKN has not answered after a moment, the same
+     request (same `mx`, so it is handled once) goes over Nostr too and the first reply wins */
+  req(addr, m, timeout = 15000) {
+    const nk = this.ready(), ns = Nos.reach(addr);
+    if (!nk && !ns) return Promise.reject(new Error('offline'));
+    const s = JSON.stringify(Object.assign({ dp: C.DP }, m, nk && ns ? { mx: hex(rnd(6)) } : null));
+    const parse = (r) => {
+      if (r == null) throw new Error('noreply');
+      const o = JSON.parse(typeof r === 'string' ? r : td.decode(r));
+      if (!o || typeof o !== 'object' || typeof o.t !== 'string') throw new Error('bad reply');
+      return o;
+    };
+    if (!ns) return this.c.send(addr, s, { responseTimeout: timeout }).then(parse);
+    if (!nk) return Nos.req(addr, s, timeout).then(parse);
+    return new Promise((res, rej) => {
+      let done = false, legs = 1, fails = 0, t2 = 0, err = null;
+      const ok = (r) => { if (done) return; let o; try { o = parse(r); } catch (e) { fail(e); return; } done = true; clearTimeout(t2); res(o); };
+      const fail = (e) => { if (done) return; err = err || e; if (++fails >= legs) { if (t2) { clearTimeout(t2); t2 = 0; nos(); } else { done = true; rej(err); } } };
+      const nos = () => { t2 = 0; legs++; Nos.req(addr, s, timeout).then(ok, fail); };
+      t2 = setTimeout(nos, Math.min(2500, timeout / 3));
+      this.c.send(addr, s, { responseTimeout: timeout }).then(ok, fail);
+    });
   },
+  /* room traffic to peers on both transports goes both ways (deduplicated by `mx`) for latency and redundancy */
   sendNo(addr, m, hold = 0) {
-    if (!this.ready()) return;
-    this.c.send(addr, JSON.stringify(Object.assign({ dp: C.DP }, m)), { noReply: true, msgHoldingSeconds: hold }).catch(() => {});
+    const nk = this.ready(), ns = Nos.reach(addr);
+    if (!nk && !ns) return;
+    const dup = nk && ns && m.t === 'room' && m.op !== 'vo';
+    const s = JSON.stringify(Object.assign({ dp: C.DP }, m, dup ? { mx: hex(rnd(6)) } : null));
+    if (nk) this.c.send(addr, s, { noReply: true, msgHoldingSeconds: hold }).catch(() => {});
+    if (ns && (!nk || dup)) Nos.send(addr, s);
   },
   rateOk(src) {
     const now = Date.now(); let b = this.rate.get(src);
@@ -2641,6 +2721,17 @@ const Net = {
     let m;
     try { m = JSON.parse(typeof payload === 'string' ? payload : td.decode(payload)); } catch { return false; }
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return false;
+    if (typeof m.mx === 'string' && m.mx.length <= 16) {
+      const k = src + '|' + m.mx, hit = this.mx.get(k);
+      if (hit) return hit.r;
+      const h = { at: Date.now(), r: false }; this.mx.set(k, h);
+      if (this.mx.size > 4000) for (const x of [...this.mx.keys()].slice(0, 1500)) this.mx.delete(x);
+      h.r = this.handle(src, m);
+      return h.r;
+    }
+    return this.handle(src, m);
+  },
+  async handle(src, m) {
     const J = (o) => JSON.stringify(Object.assign({ dp: C.DP }, o));
     const busy = () => J({ t: 'err', e: 'busy' });
     if (m.dp !== C.DP) return J({ t: 'err', e: 'dp' });
@@ -2705,7 +2796,7 @@ const Net = {
     if (ids.length) await this.fetchIds(ids, src ? [src] : null);
   },
   async fetchIds(ids, from) {
-    ids = ids.filter((id) => !Store.ev.has(id)); if (!ids.length || !this.ready()) return 0;
+    ids = ids.filter((id) => !Store.ev.has(id)); if (!ids.length || !this.up()) return 0;
     let n = 0;
     for (const a of from || this.pick(3)) {
       try {
@@ -2726,7 +2817,7 @@ const Net = {
   /* own new events: bounded fan-out to live peers, store-and-forward to a few recently seen offline
      peers, and one rendezvous mailbox */
   async broadcast(evs) {
-    if (!this.ready()) return;
+    if (!this.up()) return;
     const targets = this.pick(C.FANOUT), acked = [];
     await Promise.all(targets.map(async (a) => { try { const r = await this.req(a, { t: 'push', evs }, 20000); if (r.t === 'ok') acked.push(a); } catch { /* offline */ } }));
     if (acked.length) Store.clearPend(evs.map((e) => e.id));
@@ -2736,7 +2827,7 @@ const Net = {
     if (App.settings.rdv) this.sendNo(this.rdvAddr(randInt(C.RDV_N)), { t: 'ann', peers: [this.addr, ...this.sample(8)], evs }, C.HOLD_RDV);
   },
   async flushPending(addrs) {
-    if (!Store.pend.size || !this.ready()) return;
+    if (!Store.pend.size || !this.up()) return;
     const evs = [...Store.pend].map((id) => Store.ev.get(id)).filter(Boolean).map((r) => r.ev).slice(0, 600);
     for (const a of addrs || this.pick(4)) if (await this.pushTo(a, evs)) { Store.clearPend(evs.map((e) => e.id)); break; }
   },
@@ -2746,7 +2837,7 @@ const Net = {
      id prefix for large days) → fetch. Scopes that stay different after a full pass are memoised so
      a peer holding content we refuse (spam, beyond our horizon) costs nothing on later rounds. */
   async sync(addr) {
-    if (this.syncing.has(addr) || !this.ready()) return;
+    if (this.syncing.has(addr) || !this.up()) return;
     const peer = this.peers.get(addr); if (peer && peer.caps && peer.caps.length && !peer.caps.includes('sum2')) return;
     this.syncing.add(addr); UI.netChanged();
     const ok = (r, t) => { if (r.t === 'err' && r.e === 'busy') throw new Error('busy'); return r.t === t && r.d && typeof r.d === 'object'; };
@@ -2887,15 +2978,14 @@ const Net = {
   },
 
   tick() {
-    if (!this.c) return;
+    Nos.tick();
     const now = Date.now();
-    if (!this.ready()) {
+    if (this.c && !this.ready()) {
       if (!this.notReady) this.notReady = now;
       this.setState('connecting');
       if (now - this.notReady > 60000) this.reset();
-      return;
-    }
-    this.notReady = 0; this.setState('on');
+    } else if (this.c) { this.notReady = 0; this.setState('on'); }
+    if (!this.up()) return;
     const act = this.active(), out = act.filter((p) => p.out);
     /* keepalive only for peers we dialled; inbound peers keep themselves alive, so cost stays flat when we are popular */
     for (const p of out.slice(0, 16)) if (now - (p.ping || 0) > 60000 && now - p.live > 50000) { p.ping = now; this.hello(p.addr); }
@@ -2913,6 +3003,322 @@ const Net = {
     if (Store.pend.size && act.length && now - (this.lastFlush || 0) > 20000) { this.lastFlush = now; this.flushPending(); }
     UI.netChanged();
   },
+};
+
+/* ---------- Nostr relays: second transport and fast discovery (§7.1) ----------
+   Public Nostr relays are WebSocket servers that forward small signed events. Dandelion uses them
+   (1) as a second path for peer messages, end-to-end encrypted with X25519 keys derived from the identity,
+   (2) as encrypted per-table channels (voice), and (3) for signed presence and room beacons that relays
+   keep for a short while, so newcomers find peers and rooms at once. Every payload carries its own
+   authentication, so relays are never trusted with content; they do see IP addresses and timing, like
+   NKN nodes. The Nostr signing key is random per session and has no link to the identity. */
+const modInv = (a, m) => { let x = ((a % m) + m) % m, b = m, u = 1n, v = 0n; while (b) { const q = x / b; [x, b] = [b, x - q * b]; [u, v] = [v, u - q * v]; } return ((u % m) + m) % m; };
+const catBytes = (...a) => { const o = new Uint8Array(a.reduce((s, x) => s + x.length, 0)); let i = 0; for (const x of a) { o.set(x, i); i += x.length; } return o; };
+
+/* BIP-340 Schnorr signatures over secp256k1 (signing only; relays verify) */
+const Secp = (() => {
+  const P = (1n << 256n) - (1n << 32n) - 977n, N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+  const G = [0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n, 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n, 1n];
+  const O = [0n, 1n, 0n], md = (a) => { a %= P; return a < 0n ? a + P : a; };
+  function dbl(p) {
+    const [X, Y, Z] = p; if (!Z || !Y) return O;
+    const A = (X * X) % P, B = (Y * Y) % P, C = (B * B) % P, D = md(2n * ((X + B) * (X + B) - A - C)), E = (3n * A) % P, X3 = md(E * E - 2n * D);
+    return [X3, md(E * (D - X3) - 8n * C), md(2n * Y * Z)];
+  }
+  function add(p, q) {
+    if (!p[2]) return q; if (!q[2]) return p;
+    const [X1, Y1, Z1] = p, [X2, Y2, Z2] = q, Z1Z1 = (Z1 * Z1) % P, Z2Z2 = (Z2 * Z2) % P;
+    const U1 = (X1 * Z2Z2) % P, U2 = (X2 * Z1Z1) % P, S1 = (((Y1 * Z2) % P) * Z2Z2) % P, S2 = (((Y2 * Z1) % P) * Z1Z1) % P;
+    const H = md(U2 - U1), r = md(2n * (S2 - S1));
+    if (!H) return r ? O : dbl(p);
+    const I = (4n * H * H) % P, J = (H * I) % P, V = (U1 * I) % P, X3 = md(r * r - J - 2n * V);
+    return [X3, md(r * (V - X3) - 2n * S1 * J), md(((Z1 + Z2) * (Z1 + Z2) - Z1Z1 - Z2Z2) * H)];
+  }
+  let T = null;
+  function table() { T = []; let b = G; for (let i = 0; i < 64; i++) { const row = [O, b]; for (let j = 2; j < 16; j++) row.push(add(row[j - 1], b)); T.push(row); b = add(row[15], b); } }
+  function mulG(k) {
+    if (!T) table();
+    let acc = O; for (let i = 0; i < 64; i++) { const w = Number((k >> BigInt(4 * i)) & 15n); if (w) acc = add(acc, T[i][w]); }
+    const zi = modInv(acc[2], P), z2 = (zi * zi) % P;
+    return [(acc[0] * z2) % P, (((acc[1] * z2) % P) * zi) % P];
+  }
+  const be = (x) => { const b = new Uint8Array(32); for (let i = 31; i >= 0; i--) { b[i] = Number(x & 255n); x >>= 8n; } return b; };
+  const bi = (b) => BigInt('0x' + hex(b));
+  const TH = {}, th = (tag, m) => { const t = TH[tag] || (TH[tag] = sha256(utf8(tag))); return sha256(catBytes(t, t, m)); };
+  return {
+    N,
+    key(d0) { const [x, y] = mulG(d0); return { d: y & 1n ? N - d0 : d0, x: be(x) }; },
+    sign(m, kp, aux) {
+      const t = be(kp.d ^ bi(th('BIP0340/aux', aux)));
+      const k0 = bi(th('BIP0340/nonce', catBytes(t, kp.x, m))) % N; if (!k0) throw new Error('nonce');
+      const [rx, ry] = mulG(k0), k = ry & 1n ? N - k0 : k0, rxb = be(rx);
+      const e = bi(th('BIP0340/challenge', catBytes(rxb, kp.x, m))) % N;
+      return catBytes(rxb, be((k + e * kp.d) % N));
+    },
+  };
+})();
+
+/* Ed25519 public key → X25519 (birational map u = (1 + y) / (1 − y)) */
+function edToX(pk) {
+  const p = (1n << 255n) - 19n; let y = 0n;
+  for (let i = 31; i >= 0; i--) y = (y << 8n) | BigInt(i === 31 ? pk[i] & 127 : pk[i]);
+  const den = (((1n - y) % p) + p) % p; if (!den || y >= p) return null;
+  let u = ((1n + y) * modInv(den, p)) % p; const o = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) { o[i] = Number(u & 255n); u >>= 8n; }
+  return o;
+}
+
+const Nos = {
+  KIND: 25070, KIND_S: 30078, MAX: 40000, WANT: 4,
+  RELAYS: ['wss://nos.lol', 'wss://relay.primal.net', 'wss://nostr.mom', 'wss://offchain.pub', 'wss://relay.snort.social', 'wss://nostr.oxtr.dev', 'wss://relay.damus.io'],
+  on: false, kp: null, pub: '', xsk: null, inbox: '', PRES: '', rl: new Map(), seen: new Map(), pend: new Map(), chans: new Map(),
+  shared: new Map(), nonces: new Map(), bcast: new Map(), appTags: new Map(), appsKey: '', lastPres: 0, lastFill: 0, rsT: 0, nIn: 0, nOut: 0, waits: new Map(),
+  tag: (s) => sha256hex('dandelion/v1/nostr/' + s),
+  enabled() { return App.settings.nostr !== false && !Net.relay && typeof WebSocket === 'function'; },
+  ready() { if (!this.on) return false; for (const r of this.rl.values()) if (r.open) return true; return false; },
+  nOpen() { let n = 0; for (const r of this.rl.values()) if (r.open) n++; return n; },
+  start() {
+    if (this.on || !this.enabled()) return;
+    this.on = true;
+    this.kp = Secp.key((BigInt('0x' + hex(rnd(32))) % (Secp.N - 1n)) + 1n); this.pub = hex(this.kp.x);
+    this.inbox = this.tag('inbox/' + App.me.pk); this.PRES = this.tag('presence');
+    this.xsk = nacl.hash(unhex(App.me.seed)).slice(0, 32);
+    this.fill();
+  },
+  stop() {
+    this.on = false;
+    for (const r of this.rl.values()) { const ws = r.ws; r.ws = null; r.open = false; try { ws && ws.close(); } catch { /* closed */ } }
+    this.rl.clear(); this.bcast.clear();
+    for (const w of this.pend.values()) { clearTimeout(w.to); w.rej(new Error('offline')); }
+    this.pend.clear(); UI.netChanged();
+  },
+  restart() { this.stop(); this.start(); },
+  urls() {
+    const s = String(App.settings.nostrRelays || '').split(/[\s,]+/).filter((u) => /^wss:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[\w./-]*)?$/.test(u));
+    return s.length ? [...new Set(s)].slice(0, 12) : this.RELAYS;
+  },
+
+  /* ----- relay pool ----- */
+  fill() {
+    if (!this.on) return;
+    this.lastFill = Date.now();
+    const now = Date.now(), busy = () => [...this.rl.values()].filter((r) => r.ws).length;
+    for (const u of shuffle(this.urls())) {
+      if (busy() >= this.WANT) break;
+      const r = this.rl.get(u); if (r && (r.ws || r.next > now)) continue;
+      this.dial(u);
+    }
+  },
+  dial(u) {
+    let r = this.rl.get(u);
+    if (!r) this.rl.set(u, (r = { u, ws: null, open: false, fails: 0, next: 0, subs: {}, slow: 0, at: 0 }));
+    let ws; try { ws = new WebSocket(u); } catch { r.fails++; r.next = Date.now() + 120000; return; }
+    r.ws = ws; r.open = false;
+    const to = setTimeout(() => { if (r.ws === ws && !r.open) try { ws.close(); } catch { /* closed */ } }, 10000);
+    ws.onopen = () => { if (r.ws !== ws) return; clearTimeout(to); r.open = true; r.fails = 0; r.at = Date.now(); r.subs = {}; this.resub(r); if (!this.lastPres) setTimeout(() => this.presence(), 500); UI.netChanged(); };
+    ws.onmessage = (e) => this.onFrame(r, e.data);
+    ws.onclose = () => {
+      clearTimeout(to); if (r.ws !== ws) return;
+      const was = r.open; r.ws = null; r.open = false; r.fails++;
+      r.next = Date.now() + Math.min(600000, 4000 * 2 ** Math.min(r.fails, 8));
+      if (was) UI.netChanged();
+      if (this.on) setTimeout(() => this.fill(), 1500);
+    };
+    ws.onerror = () => {};
+  },
+  filters() {
+    const now = Math.floor(Date.now() / 1000), apps = Object.keys(Apps.reg).slice(0, 40);
+    this.appTags = new Map(apps.map((k) => [this.tag('app/' + k), k])); this.appsKey = apps.join();
+    return {
+      dl: [{ kinds: [this.KIND], '#p': [this.inbox, ...this.chans.keys()] }],
+      pr: [{ kinds: [this.KIND_S], '#p': [this.PRES], since: now - 3600, limit: 100 }],
+      bc: apps.length ? [{ kinds: [this.KIND_S], '#p': [...this.appTags.keys()], since: now - 120, limit: 200 }] : null,
+    };
+  },
+  resub(r) {
+    if (!r.open) return;
+    for (const [id, fl] of Object.entries(this.filters())) {
+      const key = fl ? JSON.stringify(fl.map((x) => ({ ...x, since: 0 }))) : '';
+      if ((r.subs[id] || '') === key) continue;
+      r.subs[id] = key;
+      try { r.ws.send(JSON.stringify(fl ? ['REQ', id, ...fl] : ['CLOSE', id])); } catch { /* reconnects */ }
+    }
+  },
+  resubSoon() { clearTimeout(this.rsT); this.rsT = setTimeout(() => { for (const r of this.rl.values()) this.resub(r); }, 150); },
+  /* ask the relays again for stored beacons of one app; resolves after the first end-of-stored-events (or 2.5 s) */
+  query(app) {
+    if (!this.ready()) return Promise.resolve(0);
+    const id = 'q' + hex(rnd(4)), fl = { kinds: [this.KIND_S], '#p': [this.tag('app/' + app)], since: Math.floor(Date.now() / 1000) - 120, limit: 100 };
+    return new Promise((res) => {
+      const done = () => { clearTimeout(to); this.waits.delete(id); for (const r of this.rl.values()) if (r.open) try { r.ws.send(JSON.stringify(['CLOSE', id])); } catch { /* closed */ } res(1); };
+      const to = setTimeout(done, 2500); this.waits.set(id, done);
+      for (const r of this.rl.values()) if (r.open) try { r.ws.send(JSON.stringify(['REQ', id, fl])); } catch { /* closed */ }
+    });
+  },
+  onFrame(r, data) {
+    if (typeof data !== 'string' || data.length > 262144) return;
+    let x; try { x = JSON.parse(data); } catch { return; }
+    if (!Array.isArray(x)) return;
+    switch (x[0]) {
+      case 'EVENT': this.onEvent(x[2]); break;
+      case 'EOSE': { const w = this.waits.get(x[1]); if (w) w(); break; }
+      case 'OK': if (x[2] === false && /rate|limit|slow|pow/i.test(String(x[3] || ''))) r.slow = Date.now() + 15000; break;
+      case 'CLOSED': if (r.subs[x[1]]) r.subs[x[1]] = 'closed'; break;
+      default: break;
+    }
+  },
+  publish(kind, tags, content, lossy) {
+    if (!this.ready()) return 0;
+    if (!Gov.take(lossy ? 'nosoutv' : 'nosout', lossy ? 1200 : 1500)) return 0;
+    const created_at = Math.floor(Date.now() / 1000);
+    const id = sha256hex(JSON.stringify([0, this.pub, created_at, kind, tags, content]));
+    const sig = hex(Secp.sign(unhex(id), this.kp, rnd(32)));
+    const msg = JSON.stringify(['EVENT', { id, pubkey: this.pub, created_at, kind, tags, content, sig }]), now = Date.now();
+    this.seen.set(id, now);
+    let n = 0;
+    for (const r of this.rl.values()) {
+      if (!r.open || (lossy && (r.slow > now || r.ws.bufferedAmount > 262144))) continue;
+      try { r.ws.send(msg); n++; } catch { /* reconnects */ }
+    }
+    if (n) this.nOut++;
+    return n;
+  },
+  onEvent(ev) {
+    if (!ev || typeof ev !== 'object' || typeof ev.id !== 'string' || !HEX64.test(ev.id) || typeof ev.content !== 'string' || ev.content.length > 200000 || !Array.isArray(ev.tags)) return;
+    if (this.seen.has(ev.id)) return;
+    this.seen.set(ev.id, Date.now()); if (this.seen.size > 6000) for (const k of [...this.seen.keys()].slice(0, 2000)) this.seen.delete(k);
+    let p = '', exp = 0;
+    for (const t of ev.tags.slice(0, 8)) if (Array.isArray(t)) { if (t[0] === 'p' && !p && typeof t[1] === 'string') p = t[1]; if (t[0] === 'expiration') exp = +t[1] || 0; }
+    if (exp && exp * 1000 < Date.now()) return;
+    this.nIn++;
+    try {
+      if (ev.kind === this.KIND) { if (p === this.inbox) this.onDM(ev.content); else if (this.chans.has(p)) this.onChan(p, ev.content); }
+      else if (ev.kind === this.KIND_S) { if (p === this.PRES) this.onPres(ev.content); else if (this.appTags.has(p)) this.onBeacon(this.appTags.get(p), ev.content); }
+    } catch (e) { log('nostr event', e); }
+  },
+
+  /* ----- end-to-end encrypted peer messages ----- */
+  key(pk) {
+    let k = this.shared.get(pk);
+    if (!k) {
+      const x = edToX(unhex(pk)); if (!x) return null;
+      k = nacl.box.before(x, this.xsk); this.shared.set(pk, k);
+      if (this.shared.size > 500) this.shared.delete(this.shared.keys().next().value);
+    }
+    return k;
+  },
+  dm(pk, inner) {
+    const k = this.key(pk); if (!k) return false;
+    const nonce = rnd(24), box = nacl.secretbox(utf8(JSON.stringify(inner)), nonce, k);
+    return this.publish(this.KIND, [['p', this.tag('inbox/' + pk)]], b64(catBytes(unhex(App.me.pk), nonce, box)), false) > 0;
+  },
+  /* can we try to reach this address here? any peer when NKN is down, otherwise peers that announced `nos1` */
+  reach(addr) {
+    if (!this.ready() || typeof addr !== 'string' || !ADDR.test(addr)) return false;
+    if (!Net.ready()) return true;
+    const p = Net.peers.get(addr); return !!(p && p.caps && p.caps.includes('nos1'));
+  },
+  send(addr, s) { return s.length <= this.MAX && this.dm(Net.pkOf(addr), { a: Net.addr, t: Date.now(), p: s }); },
+  req(addr, s, timeout) {
+    if (s.length > this.MAX) return Promise.reject(new Error('big'));
+    const pk = Net.pkOf(addr), i = hex(rnd(8));
+    return new Promise((res, rej) => {
+      const to = setTimeout(() => { this.pend.delete(i); rej(new Error('timeout')); }, timeout);
+      this.pend.set(i, { res, rej, to, pk });
+      if (!this.dm(pk, { a: Net.addr, t: Date.now(), i, p: s })) { clearTimeout(to); this.pend.delete(i); rej(new Error('offline')); }
+    });
+  },
+  async onDM(content) {
+    let b; try { b = unb64(content); } catch { return; }
+    if (b.length < 32 + 24 + 16) return;
+    const pk = hex(b.subarray(0, 32)); if (pk === App.me.pk || App.blocked.has(pk) || !Gov.take('nosin:' + pk, 1500)) return;
+    const k = this.key(pk); if (!k) return;
+    const nk = hex(b.subarray(32, 56)); if (this.nonces.has(nk)) return;
+    const pl = nacl.secretbox.open(b.subarray(56), b.subarray(32, 56), k); if (!pl) return;
+    let m; try { m = JSON.parse(td.decode(pl)); } catch { return; }
+    if (!m || typeof m.p !== 'string' || typeof m.a !== 'string' || !ADDR.test(m.a) || Net.pkOf(m.a) !== pk || !Number.isSafeInteger(m.t) || Math.abs(Date.now() - m.t) > 90000) return;
+    this.nonces.set(nk, Date.now());
+    if (typeof m.r === 'string') { const w = this.pend.get(m.r); if (w && w.pk === pk) { this.pend.delete(m.r); clearTimeout(w.to); w.res(m.p); } return; }
+    const out = await Net.onMsg({ src: m.a, payload: m.p });
+    if (typeof m.i === 'string' && m.i.length <= 16 && typeof out === 'string') {
+      this.dm(pk, { a: Net.addr, t: Date.now(), r: m.i, p: out.length <= this.MAX ? out : JSON.stringify({ dp: C.DP, t: 'err', e: 'big' }) });
+    }
+  },
+
+  /* ----- per-table channels: one encrypted event reaches every member ----- */
+  chanOn(nk, fn) { this.chans.set(this.tag('chan/' + nk), { key: sha256(utf8('dandelion/v1/nostr/chankey/' + nk)), fn }); this.resubSoon(); },
+  chanOff(nk) { if (this.chans.delete(this.tag('chan/' + nk))) this.resubSoon(); },
+  chanSend(nk, d, lossy) {
+    const tag = this.tag('chan/' + nk), c = this.chans.get(tag); if (!c || !this.ready()) return false;
+    const s = JSON.stringify(d), t = Date.now();
+    const sig = hex(nacl.sign.detached(utf8('dandelion-chan/v1\n' + tag + '\n' + t + '\n' + s), App.me.sk));
+    const nonce = rnd(24), box = nacl.secretbox(utf8(JSON.stringify({ f: App.me.pk, t, d: s, s: sig })), nonce, c.key);
+    return this.publish(this.KIND, [['p', tag]], b64(catBytes(nonce, box)), lossy) > 0;
+  },
+  onChan(tag, content) {
+    const c = this.chans.get(tag); if (!c) return;
+    let b; try { b = unb64(content); } catch { return; }
+    if (b.length < 24 + 16) return;
+    const pl = nacl.secretbox.open(b.subarray(24), b.subarray(0, 24), c.key); if (!pl) return;
+    let m; try { m = JSON.parse(td.decode(pl)); } catch { return; }
+    if (!m || typeof m.f !== 'string' || !HEX64.test(m.f) || m.f === App.me.pk || typeof m.d !== 'string' || typeof m.s !== 'string' || !HEX128.test(m.s) || !Number.isSafeInteger(m.t) || Math.abs(Date.now() - m.t) > 30000) return;
+    if (App.blocked.has(m.f) || !nacl.sign.detached.verify(utf8('dandelion-chan/v1\n' + tag + '\n' + m.t + '\n' + m.d), unhex(m.s), unhex(m.f))) return;
+    let d; try { d = JSON.parse(m.d); } catch { return; }
+    c.fn(m.f, d);
+  },
+
+  /* ----- presence and room beacons (signed with the identity, kept by relays for a while) ----- */
+  signed(prefix, s) { return hex(nacl.sign.detached(utf8(prefix + '\n' + s), App.me.sk)); },
+  verified(prefix, s, sig, pk) { try { return typeof sig === 'string' && HEX128.test(sig) && nacl.sign.detached.verify(utf8(prefix + '\n' + s), unhex(sig), unhex(pk)); } catch { return false; } },
+  presence() {
+    if (!this.ready() || !Net.addr) return;
+    this.lastPres = Date.now();
+    const t = Math.floor(Date.now() / 1000), a = Net.addr, caps = Net.caps();
+    this.publish(this.KIND_S, [['d', 'dandelion/v1/presence'], ['p', this.PRES], ['expiration', String(t + 3600)]], JSON.stringify({ a, caps, t, s: this.signed('dandelion-presence/v1', a + '\n' + t) }), false);
+  },
+  onPres(content) {
+    let m; try { m = JSON.parse(content); } catch { return; }
+    const now = Date.now() / 1000;
+    if (!m || typeof m.a !== 'string' || !ADDR.test(m.a) || m.a === Net.addr || !Number.isSafeInteger(m.t) || m.t < now - 3700 || m.t > now + 600) return;
+    if (!Gov.take('nospres', 300) || !this.verified('dandelion-presence/v1', m.a + '\n' + m.t, m.s, Net.pkOf(m.a))) return;
+    const p = Net.addPeer(m.a, 'nostr'); if (!p) return;
+    if (!p.caps && Array.isArray(m.caps)) p.caps = m.caps.slice(0, 20).map((x) => str(x, 20));
+    if (Net.active().length < C.TARGET_PEERS && Date.now() - Net.lastDial > 3000) Net.dialSome();
+  },
+  beacons(ms) {
+    if (!this.ready()) return;
+    const now = Date.now(), live = new Set();
+    for (const m of ms) {
+      const k = m.app + '|' + m.room; live.add(k);
+      const body = JSON.stringify({ app: m.app, room: m.room, name: m.name, n: m.n, max: m.max, meta: m.meta, host: m.host, tb: m.tb });
+      const prev = this.bcast.get(k); if (prev && prev.body === body && now - prev.at < 45000) continue;
+      this.bcast.set(k, { body, at: now, app: m.app, room: m.room });
+      this.pubBeacon(m.app, m.room, body, 90);
+    }
+    for (const [k, b] of this.bcast) if (!live.has(k)) { this.bcast.delete(k); this.pubBeacon(b.app, b.room, JSON.stringify({ app: b.app, room: b.room, host: Net.addr, closed: 1 }), 60); }
+  },
+  pubBeacon(app, room, body, ttl) {
+    const t = Math.floor(Date.now() / 1000);
+    this.publish(this.KIND_S, [['d', 'dandelion/v1/room/' + room], ['p', this.tag('app/' + app)], ['expiration', String(t + ttl)]], JSON.stringify({ b: body, s: this.signed('dandelion-beacon/v1', body) }), false);
+  },
+  onBeacon(app, content) {
+    let w, m; try { w = JSON.parse(content); m = JSON.parse(w.b); } catch { return; }
+    if (!m || m.app !== app || typeof m.host !== 'string' || !ADDR.test(m.host) || m.host === Net.addr || typeof m.room !== 'string') return;
+    if (!Gov.take('nosbeacon', 600) || !this.verified('dandelion-beacon/v1', w.b, w.s, Net.pkOf(m.host))) return;
+    if (m.closed) { const s = Rooms.beacons.get(app); if (s && s.delete(m.room)) { const i = Apps.inst; if (i && (i.key === app || tableOwner(i.key) === app)) Apps.post(i, 'rooms', {}); } return; }
+    Rooms.addBeacon({ ...m, hop: 0 }, m.host, 0);
+  },
+
+  tick() {
+    if (!this.enabled()) { if (this.on) this.stop(); return; }
+    if (!this.on) { this.start(); return; }
+    const now = Date.now();
+    if (now - this.lastFill > 15000) this.fill();
+    if (this.ready() && (!this.lastPres || now - this.lastPres > 20 * 60000)) this.presence();
+    if (Object.keys(Apps.reg).slice(0, 40).join() !== this.appsKey) this.resubSoon();
+    for (const [k, at] of this.nonces) if (now - at > 120000) this.nonces.delete(k); else break;
+  },
+  status() { return { on: this.on, open: this.nOpen(), relays: [...this.rl.values()].map((r) => ({ u: r.u, open: r.open, fails: r.fails })), nIn: this.nIn, nOut: this.nOut }; },
 };
 
 /* ---------- UI strings (missing keys fall back to English) ---------- */
@@ -3709,7 +4115,7 @@ Object.assign(I18N.en, {
   tblClosed_timeout: 'Lost connection to the room host.', tblClosed_away: 'You left the room.', tblDetached: 'You left the game screen — you will leave the room in {s}s unless you go back.',
   chatPh: 'Say something…', chatEmpty: 'Chat with everyone in the room, players and spectators.', send: 'Send',
   quick1: 'Hurry up 🙏', quick2: 'Nice one! 👍', quick3: 'One more hand?', quick4: 'Hahaha 😂', quick5: 'Partner, help!', quick6: 'Good game 🤝',
-  voice: 'Voice', voiceJoin: 'Join voice', voiceHint: 'relayed over NKN · no IP exposed · ~1 s delay', voiceUnsupported: 'Voice needs WebCodecs (recent Chrome, Edge, Firefox or Safari).',
+  voice: 'Voice', voiceJoin: 'Join voice', voiceHint: 'relayed over NKN · no IP exposed · ~1 s delay', voiceHintNos: 'NKN + Nostr relays · no IP exposed to members · lower delay', voiceUnsupported: 'Voice needs WebCodecs (recent Chrome, Edge, Firefox or Safari).',
   voicePtt: 'push to talk', voiceOpen: 'open mic', voiceListening: 'listening', voicePttTip: 'Hold to talk (also works with touch)', voiceTalking: 'Talking…', voiceHold: 'Hold to talk',
   voiceMicOn: 'Mic on', voiceMicOff: 'Mic off', voiceToOpen: 'Open mic', voiceToPtt: 'Push to talk', voiceLeave: 'Leave voice', voiceEcho: 'Use headphones with open mic to avoid echo.', voiceMicErr: 'Microphone unavailable: {e}',
   voiceOff: 'Join voice first', noTable: 'This app cannot use tables', badMode: 'Unknown game mode', needPlayers: 'Not enough players', password: 'Wrong room password', full: 'The room is full', badCode: 'Invalid invite code',
@@ -3727,7 +4133,7 @@ Object.assign(I18N['zh-CN'], {
   tblClosed_timeout: '与房主的连接已断开。', tblClosed_away: '你已离开房间。', tblDetached: '你离开了游戏界面，{s} 秒内不回去将自动退出房间。',
   chatPh: '说点什么…', chatEmpty: '和房间里所有人聊天（玩家与旁观者）。', send: '发送',
   quick1: '快点吧，等得花儿都谢了 🙏', quick2: '好牌！👍', quick3: '再来一局？', quick4: '哈哈哈 😂', quick5: '队友，救我！', quick6: '打得好 🤝',
-  voice: '语音', voiceJoin: '加入语音', voiceHint: '经 NKN 中继 · 不暴露 IP · 约 1 秒延迟', voiceUnsupported: '语音需要 WebCodecs（较新的 Chrome、Edge、Firefox 或 Safari）。',
+  voice: '语音', voiceJoin: '加入语音', voiceHint: '经 NKN 中继 · 不暴露 IP · 约 1 秒延迟', voiceHintNos: 'NKN + Nostr 双路中继 · 不向成员暴露 IP · 延迟更低', voiceUnsupported: '语音需要 WebCodecs（较新的 Chrome、Edge、Firefox 或 Safari）。',
   voicePtt: '按住说话', voiceOpen: '自由麦', voiceListening: '收听中', voicePttTip: '按住说话（触屏也可以）', voiceTalking: '正在说话…', voiceHold: '按住说话',
   voiceMicOn: '麦克风已开', voiceMicOff: '麦克风已关', voiceToOpen: '切到自由麦', voiceToPtt: '切到按住说话', voiceLeave: '退出语音', voiceEcho: '自由麦建议戴耳机，避免回声。', voiceMicErr: '无法使用麦克风：{e}',
   voiceOff: '请先加入语音', noTable: '这个应用不能使用房间', badMode: '未知的玩法', needPlayers: '人数不够', password: '房间密码错误', full: '房间已满', badCode: '邀请码无效',
@@ -3745,7 +4151,7 @@ Object.assign(I18N['zh-TW'], {
   tblClosed_timeout: '與房主的連線已中斷。', tblClosed_away: '你已離開房間。', tblDetached: '你離開了遊戲畫面，{s} 秒內不回去將自動退出房間。',
   chatPh: '說點什麼…', chatEmpty: '和房間裡所有人聊天（玩家與旁觀者）。', send: '送出',
   quick1: '快點吧，等到花兒都謝了 🙏', quick2: '好牌！👍', quick3: '再來一局？', quick4: '哈哈哈 😂', quick5: '隊友，救我！', quick6: '打得好 🤝',
-  voice: '語音', voiceJoin: '加入語音', voiceHint: '經 NKN 中繼 · 不暴露 IP · 約 1 秒延遲', voiceUnsupported: '語音需要 WebCodecs（較新的 Chrome、Edge、Firefox 或 Safari）。',
+  voice: '語音', voiceJoin: '加入語音', voiceHint: '經 NKN 中繼 · 不暴露 IP · 約 1 秒延遲', voiceHintNos: 'NKN + Nostr 雙路中繼 · 不向成員暴露 IP · 延遲更低', voiceUnsupported: '語音需要 WebCodecs（較新的 Chrome、Edge、Firefox 或 Safari）。',
   voicePtt: '按住說話', voiceOpen: '自由麥', voiceListening: '收聽中', voicePttTip: '按住說話（觸控也可以）', voiceTalking: '正在說話…', voiceHold: '按住說話',
   voiceMicOn: '麥克風已開', voiceMicOff: '麥克風已關', voiceToOpen: '切到自由麥', voiceToPtt: '切到按住說話', voiceLeave: '退出語音', voiceEcho: '自由麥建議戴耳機，避免回音。', voiceMicErr: '無法使用麥克風：{e}',
   voiceOff: '請先加入語音', noTable: '這個應用不能使用房間', badMode: '未知的玩法', needPlayers: '人數不夠', password: '房間密碼錯誤', full: '房間已滿', badCode: '邀請碼無效',
@@ -3753,6 +4159,24 @@ Object.assign(I18N['zh-TW'], {
 Object.assign(I18N.en, { tblBotN: 'Bot {n}', noRoom: 'Room not found (it may have closed)', closed: 'The room is not accepting you', denied: 'Join refused', badPass: 'Invalid password', playing: 'Not possible during a hand', notHost: 'Only the host can do that', offline: 'Not connected to the network yet', tooMany: 'Too many rooms', ownRoom: 'That is your own room' });
 Object.assign(I18N['zh-CN'], { tblBotN: '机器人{n}', noRoom: '找不到房间（可能已关闭）', closed: '房间不接受你加入', denied: '加入被拒绝', badPass: '密码格式无效', playing: '对局中不能这样做', notHost: '只有房主可以这样做', offline: '尚未连上网络', tooMany: '房间太多了', ownRoom: '这是你自己的房间' });
 Object.assign(I18N['zh-TW'], { tblBotN: '機器人{n}', noRoom: '找不到房間（可能已關閉）', closed: '房間不接受你加入', denied: '加入被拒絕', badPass: '密碼格式無效', playing: '對局中不能這樣做', notHost: '只有房主可以這樣做', offline: '尚未連上網路', tooMany: '房間太多了', ownRoom: '這是你自己的房間' });
+Object.assign(I18N.en, {
+  connected: 'connected', nostrTitle: 'Backup channel (Nostr)', nostrLayer: 'Nostr relays',
+  nostrDesc: 'Public Nostr relays carry a second, end-to-end encrypted copy of peer messages, voice in rooms and signed presence/room listings. It keeps things working when NKN is slow or unreachable and lowers voice delay. Relays see your IP address and message timing (as NKN nodes do), never the content.',
+  nostrState: '{n}/{m} relays connected · {i} in / {o} out', nostrRelays: 'Relays (one wss:// address per line; empty = defaults)',
+  nostrRelaysDesc: 'Some relays require sign-up or proof of work and will not carry these messages; a few working ones are enough.', nostrOnly: 'Backup channel (Nostr) · {n} peers',
+});
+Object.assign(I18N['zh-CN'], {
+  connected: '已连接', nostrTitle: '备用通道（Nostr）', nostrLayer: 'Nostr 中继',
+  nostrDesc: '公共 Nostr 中继为节点消息、房间语音和签名的在线信息/房间列表提供第二条端到端加密的通道：NKN 慢或连不上时照常可用，语音延迟也更低。中继能看到你的 IP 和收发时间（与 NKN 节点相同），看不到内容。',
+  nostrState: '已连接 {n}/{m} 个中继 · 收 {i} / 发 {o}', nostrRelays: '中继列表（每行一个 wss:// 地址；留空使用默认）',
+  nostrRelaysDesc: '部分中继需要注册或工作量证明，不会转发这些消息；有几个可用的就够了。', nostrOnly: '备用通道（Nostr）· {n} 个节点',
+});
+Object.assign(I18N['zh-TW'], {
+  connected: '已連線', nostrTitle: '備用通道（Nostr）', nostrLayer: 'Nostr 中繼',
+  nostrDesc: '公共 Nostr 中繼為節點訊息、房間語音和簽名的上線資訊/房間列表提供第二條端對端加密的通道：NKN 慢或連不上時照常可用，語音延遲也更低。中繼能看到你的 IP 和收發時間（與 NKN 節點相同），看不到內容。',
+  nostrState: '已連線 {n}/{m} 個中繼 · 收 {i} / 發 {o}', nostrRelays: '中繼列表（每行一個 wss:// 位址；留空使用預設）',
+  nostrRelaysDesc: '部分中繼需要註冊或工作量證明，不會轉發這些訊息；有幾個可用的就夠了。', nostrOnly: '備用通道（Nostr）· {n} 個節點',
+});
 
 /* ---------- i18n ---------- */
 const LANGS = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English', ja: '日本語', ko: '한국어', es: 'Español', fr: 'Français', de: 'Deutsch', ru: 'Русский' };
@@ -4042,9 +4466,9 @@ const UI = {
   renderPill() {
     const el = $('#netPill'); if (!el) return;
     const rl = Net.relay ? (Tabs.net && Date.now() - Tabs.net.at < 15000 ? Tabs.net : null) : null;
-    const n = rl ? rl.n : Net.active().length, st = Net.relay ? (rl ? rl.st : 'connecting') : Net.state;
-    const dot = st === 'on' ? (n ? 'ok' : 'warn') : st === 'connecting' ? 'warn' : 'bad';
-    const txt = (st === 'on' ? (n ? t('onlinePeers', { n }) : t('searchingPeers')) : st === 'connecting' ? t('connecting') : t('offlineLocal')) + (Net.relay ? ' · ' + t('relayTab') : '');
+    const n = rl ? rl.n : Net.active().length, st = Net.relay ? (rl ? rl.st : 'connecting') : !Net.ready() && Nos.ready() ? 'nostr' : Net.state;
+    const dot = st === 'on' ? (n ? 'ok' : 'warn') : st === 'connecting' || st === 'nostr' ? 'warn' : 'bad';
+    const txt = (st === 'on' ? (n ? t('onlinePeers', { n }) : t('searchingPeers')) : st === 'nostr' ? t('nostrOnly', { n }) : st === 'connecting' ? t('connecting') : t('offlineLocal')) + (Net.relay ? ' · ' + t('relayTab') : '');
     setHTML(el, `<span class="dot ${dot}"></span><span class="grow ell">${txt}</span>${Store.pend.size ? `<span class="tag pend">⏳ ${Store.pend.size}</span>` : ''}`);
     setHTML($('#meBtn'), `${avatar(App.me.pk, 30)}<div style="min-width:0"><div class="ell"><b>${esc(nameOf(App.me.pk))}</b></div><div class="small muted mono">#${App.me.pk.slice(0, 8)}</div></div>`);
   },
@@ -4244,6 +4668,7 @@ const UI = {
     if (k === 'replicate' && el.checked) { App.dropped.clear(); saveApp('dropped'); }
     if (k === 'lang') { applyLang(); this.renderShell(); this.renderAll(); this.openSettings('appearance'); }
     if (k === 'topicSub' && el.checked) Net.subscribeTopic();
+    if (k === 'nostr' || k === 'nostrRelays') { if (App.settings.nostr === false) Nos.stop(); else Nos.restart(); }
     if (k === 'replicate' && el.checked) Rep.scanAll();
     if (k === 'cacheMB') Blobs.evict();
     this.netChanged();
@@ -4891,7 +5316,7 @@ function tableOwner(key) {
 const Rooms = {
   own: new Map(), mem: new Map(), beacons: new Map(), relayed: new Map(), greeted: new Map(), timer: 0, lastBeacon: 0,
   pkOf: (addr) => addr.slice(addr.lastIndexOf('.') + 1),
-  avail() { if (Net.relay) throw new Error('relayTab'); if (!Net.ready()) throw new Error('offline'); },
+  avail() { if (Net.relay) throw new Error('relayTab'); if (!Net.up()) throw new Error('offline'); },
   appPeers(n, except) { return Net.pick(n * 3, except).filter((a) => { const p = Net.peers.get(a); return p && p.caps && p.caps.includes('app1'); }).slice(0, n); },
   nBeacons() { let n = 0; for (const m of this.beacons.values()) n += m.size; return n; },
   pks: (a) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && HEX64.test(x)).slice(0, TB.MAX) : []),
@@ -4928,11 +5353,12 @@ const Rooms = {
     if (!/^[0-9a-f]{16}$/.test(room) || !ADDR.test(host)) throw new Error('badRoom');
     if (host === Net.addr) throw new Error('ownRoom');
     if (this.mem.has(room)) throw new Error('already');
-    const res = await Net.req(host, { t: 'room', op: 'join', app, room, pw: pass || undefined }, 15000);
+    const res = await Net.req(host, { t: 'room', op: 'join', app, room, pw: pass || undefined, caps: Net.caps() }, 15000);
+    Net.noteCaps(host, res.caps);
     if (res.t !== 'room' || res.op !== 'welcome') throw new Error(res.op === 'deny' ? str(res.e, 40) || 'denied' : 'noRoom');
     const j = { id: room, app, mine: false, inst: null, host, hostPk: this.pkOf(host), members: this.pks(res.members), meta: res.meta ?? null, seen: Date.now(), tb: null, chat: [], pass: pass || '' };
     if (res.tb) { j.tb = this.cleanTb(res.tb); if (!j.tb) throw new Error('badRoom'); j.stash = new Map(); j.stashSz = 0; j.chat = this.cleanChat(res.chat); }
-    this.mem.set(room, j); this.ensure();
+    this.mem.set(room, j); if (j.tb) this.chanSync(j); this.ensure();
     return j;
   },
   roomOf(inst, id) { const r = this.own.get(id) || this.mem.get(id); if (!r || r.inst !== inst || r.tb) throw new Error('noRoom'); return r; },
@@ -4949,6 +5375,7 @@ const Rooms = {
     if (o) {
       for (const addr of o.members.keys()) Net.sendNo(addr, { t: 'room', op: 'close', app: o.app, room: id, why });
       this.own.delete(id); if (o.inst) o.inst.rooms.delete(id); this.ended(o, why || 'left');
+      Nos.beacons(this.beaconMsgs());
     }
     const j = this.mem.get(id);
     if (j) { Net.sendNo(j.host, { t: 'room', op: 'leave', app: j.app, room: id }); this.mem.delete(id); if (j.inst) j.inst.rooms.delete(id); this.ended(j, why || 'left'); }
@@ -4958,6 +5385,7 @@ const Rooms = {
   ended(r, why) {
     clearTimeout(r.detT); clearTimeout(r.warnT);
     if (r.tb) {
+      this.chanSync(r);
       if (typeof Voice !== 'undefined' && Voice.r === r) Voice.leave(true);
       if (r.stash) r.stash.clear();
       if (r.inst) Apps.post(r.inst, 'table', { closed: why });
@@ -5005,7 +5433,7 @@ const Rooms = {
       g: t.g, mode: t.mode, seats, min: Math.max(1, Math.min(seats.length || 1, num(t.min, seats.length))), bots, ready: ids(t.ready, TB.SEATS), away: ids(t.away, TB.SEATS),
       play: Math.max(0, num(t.play, 0)), hand: Math.max(0, num(t.hand, 0)), scores, rounds, voice: this.pks(t.voice), mute: this.pks(t.mute),
       name: str(t.name, 40), vis: t.vis !== false, lock: !!t.lock, max: Math.max(2, Math.min(TB.MAX, num(t.max, 12))), host: typeof t.host === 'string' && HEX64.test(t.host) ? t.host : '',
-      members: this.pks(t.members), rev: num(t.rev, 0),
+      members: this.pks(t.members), rev: num(t.rev, 0), nk: typeof t.nk === 'string' && HEX64.test(t.nk) ? t.nk : '',
     };
   },
   cleanChat(a) { return Array.isArray(a) ? a.slice(-TB.CHAT).filter((c) => c && typeof c.f === 'string' && HEX64.test(c.f) && typeof c.x === 'string').map((c) => ({ f: c.f, x: str(c.x, TB.CHAT_LEN), at: Number.isSafeInteger(c.at) ? c.at : Date.now() })) : []; },
@@ -5013,7 +5441,7 @@ const Rooms = {
     const md = modesOf(Apps.reg[g])[mode]; if (!md) throw new Error('badMode');
     return {
       g, mode, seats: Array(md.seats).fill(null), min: md.min, bots: {}, ready: [], away: [], play: 0, hand: 0, scores: {}, rounds: [], voice: [], mute: [],
-      name: str(p.name, 40), vis: p.vis !== false, lock: !!p.lock, max: Math.max(md.seats, Math.min(TB.MAX, Number.isSafeInteger(p.max) ? p.max : 12)), host: App.me.pk, members: [], rev: 0,
+      name: str(p.name, 40), vis: p.vis !== false, lock: !!p.lock, max: Math.max(md.seats, Math.min(TB.MAX, Number.isSafeInteger(p.max) ? p.max : 12)), host: App.me.pk, members: [], rev: 0, nk: hex(rnd(32)),
     };
   },
   checkGame(owner, g, mode) {
@@ -5100,7 +5528,7 @@ const Rooms = {
         if (!host || !HEX64.test(c.pk || '') || c.pk === App.me.pk) return false;
         for (const [addr, x] of r.members) if (x.pk === c.pk) { Net.sendNo(addr, { t: 'room', op: 'close', app: r.app, room: r.id, why: 'kicked' }); r.members.delete(addr); }
         if (!t.play) freeSeat(c.pk); else if (t.seats.includes(c.pk) && !t.away.includes(c.pk)) t.away.push(c.pk);
-        t.voice = t.voice.filter((x) => x !== c.pk); break;
+        t.voice = t.voice.filter((x) => x !== c.pk); t.nk = hex(rnd(32)); break;
       }
       case 'mute': { if (!host || !HEX64.test(c.pk || '')) return false; t.mute = t.mute.filter((x) => x !== c.pk); if (c.on) t.mute.push(c.pk); break; }
       case 'game': {
@@ -5165,8 +5593,21 @@ const Rooms = {
     }
     const v = r.stash.get(k); return v === undefined ? null : JSON.parse(v);
   },
+  /* the table's Nostr channel (§8.7) follows its current key */
+  chanSync(r) {
+    const nk = r.tb && this.alive(r) ? r.tb.nk : '';
+    if (r.chan === nk) return;
+    if (r.chan) Nos.chanOff(r.chan);
+    r.chan = nk;
+    if (nk) Nos.chanOn(nk, (from, d) => this.onChan(r, from, d));
+  },
+  onChan(r, from, d) {
+    if (!this.alive(r) || !r.tb || !d || typeof d !== 'object') return;
+    if (d.o === 'vo' && r.tb.voice.includes(from) && !r.tb.mute.includes(from) && Array.isArray(d.f) && typeof Voice !== 'undefined')
+      Voice.onFrames(r, from, Number.isSafeInteger(d.q) ? d.q : 0, d.f.filter((s) => typeof s === 'string' && s.length <= 600).slice(0, 30));
+  },
   pushTb(r) {
-    const t = r.tb;
+    const t = r.tb; this.chanSync(r);
     if (r.mine) {
       t.members = this.memberList(r); t.host = App.me.pk; t.rev++;
       for (const addr of r.members.keys()) Net.sendNo(addr, { t: 'room', op: 'tb', app: r.app, room: r.id, tb: t });
@@ -5187,7 +5628,8 @@ const Rooms = {
     UI.tableChat && UI.tableChat(r, c);
   },
   voSend(r, q, f) {
-    if (!this.alive(r) || !Net.ready()) return;
+    if (!this.alive(r) || !Net.up()) return;
+    if (r.tb.nk) Nos.chanSend(r.tb.nk, { o: 'vo', q, f }, true);
     if (r.mine) this.voRelay(r, App.me.pk, q, f, '');
     else Net.sendNo(r.host, { t: 'room', op: 'vo', app: r.app, room: r.id, q, f });
   },
@@ -5208,7 +5650,8 @@ const Rooms = {
       const x = o.members.get(src);
       switch (m.op) {
         case 'join': {
-          const welcome = () => ({ t: 'room', op: 'welcome', members: this.memberList(o), meta: o.meta, tb: o.tb || undefined, chat: o.tb ? o.chat.slice(-30) : undefined });
+          const welcome = () => ({ t: 'room', op: 'welcome', members: this.memberList(o), meta: o.meta, tb: o.tb || undefined, chat: o.tb ? o.chat.slice(-30) : undefined, caps: Net.caps() });
+          Net.noteCaps(src, m.caps);
           if (x) return welcome();
           if (App.blocked.has(pk) || Guard.isMuted(pk)) return { t: 'room', op: 'deny', e: 'closed' };
           if (!o.tb && !o.open) return { t: 'room', op: 'deny', e: 'closed' };
@@ -5280,7 +5723,7 @@ const Rooms = {
     o.members.delete(addr);
     if (o.tb) {
       const t = o.tb;
-      t.voice = t.voice.filter((y) => y !== x.pk);
+      t.voice = t.voice.filter((y) => y !== x.pk); t.nk = hex(rnd(32));
       if (t.seats.includes(x.pk)) { if (t.play) { if (!t.away.includes(x.pk)) t.away.push(x.pk); } else { t.seats[t.seats.indexOf(x.pk)] = null; t.ready = t.ready.filter((y) => y !== x.pk); } }
       this.lastBeacon = 0; this.pushTb(o);
       return;
@@ -5300,11 +5743,11 @@ const Rooms = {
   async query(app) {
     this.avail();
     if (!Gov.take('rqout', 12)) return this.beaconList(app).length;
-    const peers = this.appPeers(6);
-    await Promise.allSettled(peers.map(async (a) => {
+    const peers = Net.ready() ? this.appPeers(6) : [];
+    await Promise.allSettled([Nos.query(app), ...peers.map(async (a) => {
       const r = await Net.req(a, { t: 'room', op: 'q', apps: [app] }, 5000);
       if (r && r.t === 'room' && r.op === 'list' && Array.isArray(r.rooms)) for (const b of r.rooms.slice(0, 40)) this.addBeacon(b, a, 1);
-    }));
+    })]);
     return this.beaconList(app).length;
   },
   cleanBeaconTb(x) {
@@ -5355,8 +5798,9 @@ const Rooms = {
   },
   beacon() {
     this.lastBeacon = Date.now();
-    if (!Net.ready()) return;
-    const ms = this.beaconMsgs(); if (!ms.length) return;
+    const ms = this.beaconMsgs();
+    Nos.beacons(ms);
+    if (!Net.ready() || !ms.length) return;
     const to = this.appPeers(8);
     for (const m of ms) for (const a of to) Net.sendNo(a, m);
     for (const a of to) this.greeted.set(a, this.lastBeacon);
@@ -5863,7 +6307,7 @@ Object.assign(UI, {
   tableMembers(r) { return r.mine ? Rooms.memberList(r) : r.tb.members.length ? r.tb.members : r.members; },
   voiceHtml(r) {
     if (!Voice.supported()) return `<div class="tpsec">${t('voice')}</div><div class="small muted">${t('voiceUnsupported')}</div>`;
-    if (!Voice.on || Voice.r !== r) return `<div class="tpsec">${t('voice')}</div><div class="row small"><button class="btn sm" data-act="vcJoin">🎧 ${t('voiceJoin')}</button><span class="muted">${t('voiceHint')}</span></div>`;
+    if (!Voice.on || Voice.r !== r) return `<div class="tpsec">${t('voice')}</div><div class="row small"><button class="btn sm" data-act="vcJoin">🎧 ${t('voiceJoin')}</button><span class="muted">${t(Nos.ready() ? 'voiceHintNos' : 'voiceHint')}</span></div>`;
     const mic = !!Voice.mic, ptt = Voice.mode === 'ptt';
     return `<div class="tpsec">${t('voice')} <span class="muted">${mic ? (ptt ? t('voicePtt') : t('voiceOpen')) : t('voiceListening')}</span></div>
       <div class="row small wrap">${ptt ? `<button class="btn ${Voice.talk ? 'pri' : ''} sm" id="pttBtn" title="${t('voicePttTip')}">🎙 ${Voice.talk ? t('voiceTalking') : t('voiceHold')}</button>` : `<button class="btn sm ${mic ? 'pri' : ''}" data-act="vcMic">${mic ? '🎙 ' + t('voiceMicOn') : '🔇 ' + t('voiceMicOff')}</button>`}
@@ -5977,7 +6421,7 @@ Object.assign(UI, {
 });
 
 /* ---------- settings ---------- */
-const SRC_LABEL = () => ({ topic: t('srcTopic'), rdv: t('srcRdv'), pex: t('srcPex'), manual: t('srcManual'), inbound: t('srcInbound'), pack: t('srcPack'), dial: t('srcPex') });
+const SRC_LABEL = () => ({ nostr: 'Nostr', topic: t('srcTopic'), rdv: t('srcRdv'), pex: t('srcPex'), manual: t('srcManual'), inbound: t('srcInbound'), pack: t('srcPack'), dial: t('srcPex') });
 function guardHtml() {
   const now = Date.now(), muted = Object.entries(Guard.muted).filter(([, u]) => u > now).slice(0, 30), tr = [...App.trusted].slice(0, 50);
   const row = (pk, act, label) => `<div class="row" style="padding:3px 0">${authorHtml(pk, 20)}<span class="grow"></span><button class="btn sm" data-act="${act}" data-pk="${pk}">${label}</button></div>`;
@@ -5985,6 +6429,17 @@ function guardHtml() {
     <div class="kv" style="margin-top:8px"><div>${t('filteredN')}</div><div>${Guard.nRej}${Gov.dropped ? ' · ' + t('throttledN', { n: Gov.dropped }) : ''}</div></div>
     <div class="small" style="margin-top:8px"><b>${t('mutedUsers')}</b></div>${muted.map(([pk]) => row(pk, 'unmute', t('unmute'))).join('') || `<div class="small muted">${t('none')}</div>`}
     <div class="small" style="margin-top:8px"><b>${t('trustedUsers')}</b></div>${tr.map((pk) => row(pk, 'untrust', t('untrust'))).join('') || `<div class="small muted">${t('none')}</div>`}</div>`;
+}
+function nostrHtml(dot) {
+  const st = Nos.status(), on = App.settings.nostr !== false;
+  const list = st.relays.map((r) => `<div class="pi">${dot(r.open, !r.open && r.fails < 3)}<span class="mono grow ell">${esc(r.u)}</span><span class="muted">${r.open ? t('connected') : r.fails ? t('failed') : t('connecting')}</span></div>`).join('');
+  return `<h4>${t('nostrTitle')}</h4><div class="box2">
+      <div class="layer">${dot(on && st.open, on)}<div class="grow"><b>${t('nostrLayer')}</b><div class="small muted">${t('nostrDesc')}</div>
+        <div class="small">${on ? t('nostrState', { n: st.open, m: Nos.WANT, i: st.nIn, o: st.nOut }) : t('disabled')}</div></div><label class="switch"><input type="checkbox" data-set="nostr" ${on ? 'checked' : ''}><span></span></label></div>
+      ${on && list ? `<div class="plist" style="margin-top:6px">${list}</div>` : ''}
+      <label class="f" style="margin-top:8px">${t('nostrRelays')}</label>
+      <textarea class="inp mono" rows="2" data-set="nostrRelays" placeholder="${esc(Nos.RELAYS.join(' '))}">${esc(App.settings.nostrRelays || '')}</textarea>
+      <div class="small muted">${t('nostrRelaysDesc')}</div></div>`;
 }
 function netDynHtml() {
   if (Net.relay) return `<div class="box2"><b>${t('otherTabNet')}</b><div class="small muted">${t('otherTabNetDesc')}</div><div class="small" style="margin-top:6px">${t('livePeers')}: ${Tabs.net && Date.now() - Tabs.net.at < 15000 ? Tabs.net.n : '—'}</div></div>${guardHtml()}`;
@@ -6005,6 +6460,7 @@ function netDynHtml() {
       <div>${t('livePeers')}</div><div>${act.length} / ${Net.peers.size}${Net.syncing.size ? ` · <span class="spin"></span> ${t('syncing')}` : ''}</div>
       <div>${t('pendingOut')}</div><div>${Store.pend.size}</div>
     </div><div class="small muted" style="margin-top:8px">${t('myAddressDesc')}</div></div>
+    ${nostrHtml(dot)}
     <h4>${t('discovery')}</h4>
     <div class="box2">
       <div class="layer">${dot(k.subState === 'ok' || (tp && tp.n), App.settings.topicSub && k.subState !== 'paid')}<div class="grow"><b>${t('layerTopic')}</b><div class="small muted">${t('layerTopicDesc')}</div><div class="small">${t('subscription')}: ${sub} · ${t('directory')}: ${tpTxt}</div></div><label class="switch"><input type="checkbox" data-set="topicSub" ${App.settings.topicSub ? 'checked' : ''}><span></span></label></div>

@@ -211,6 +211,52 @@ Reserved for future use: `edit`, `poll`, `vote`, `report`, `link`, `key`.
   the message for an offline destination. Holding is best-effort; nodes may
   shorten it.
 
+### 7.1 Second transport: Nostr relays (capability `nos1`)
+
+Public [Nostr](https://github.com/nostr-protocol/nips) relays (plain WebSocket
+servers that forward small signed events) are a second, independent path. They
+keep a client usable when NKN is slow, blocked or down, lower voice delay, and
+make discovery faster. Clients connect to a few relays at once (reference: 4 of
+a user-editable list) and advertise `nos1` in `hello.caps` and in room
+`join`/`welcome` (`caps`).
+
+- **Nostr layer**: events are signed with a random secp256k1 key per session
+  (BIP-340), unrelated to the identity. Relays only route; every payload below
+  carries its own end-to-end protection, so a relay can drop or delay messages
+  but cannot read or forge them.
+- **Peer messages** (kind 25070, ephemeral, tag `p = H("dandelion/v1/nostr/inbox/" + pk)`):
+  `content = b64(sender_pk ‖ nonce24 ‖ secretbox(json, nonce, k))` with
+  `k = X25519(x(sk_sender), x(pk_receiver))`, where `x()` maps the Ed25519 keys to
+  X25519 (secret: first 32 bytes of SHA-512(seed); public: `u = (1+y)/(1−y)`).
+  `json = {a: sender address, t: ms, p: wire message (§8) as text, i?: request id, r?: reply to id}`.
+  Receivers check that `a` belongs to `sender_pk`, that `t` is within 90 s and that
+  the nonce is new. The wire message is then handled exactly like one from NKN
+  (source = `a`); a reply goes back with `r`. Messages > 40 000 characters are not
+  sent this way (`err {e: "big"}` for replies).
+- **Choosing the path**: when NKN is down, everything goes over Nostr. Otherwise
+  requests go over NKN and, for peers with `nos1`, also over Nostr after 2.5 s
+  without a reply; room messages (§17.7) to such peers are sent on both at once.
+  Both copies carry the same `mx` (hex ≤ 16); receivers handle a given
+  `(source, mx)` once and answer duplicates with the same reply.
+- **Table channels** (kind 25070, tag `p = H("dandelion/v1/nostr/chan/" + nk)`): `nk` is
+  a random key in the table state (`tb.nk`, never given to apps) that the host
+  replaces whenever a member leaves or is kicked. `content = b64(nonce ‖ secretbox({f: pk, t, d, s}, nonce, H("dandelion/v1/nostr/chankey/" + nk)))`,
+  `s = Ed25519(sk_f, "dandelion-chan/v1\n" + tag + "\n" + t + "\n" + d)`. Used for
+  voice (`d = {o: "vo", q, f}`, §17.12): one event reaches every member, and
+  receivers keep whichever copy of a batch (channel or host relay) arrives first.
+- **Presence** (kind 30078, `d = "dandelion/v1/presence"`, tag
+  `p = H("dandelion/v1/nostr/presence")`, NIP-40 expiration 1 h): `{a, caps, t, s}` with
+  `s = Ed25519(sk, "dandelion-presence/v1\n" + a + "\n" + t)`, published every 20 min.
+  Clients read the last hour of presences as candidate peers (§10.4).
+- **Room beacons** (kind 30078, `d = "dandelion/v1/room/" + room`, tag
+  `p = H("dandelion/v1/nostr/app/" + app key)`, expiration 90 s): `{b, s}` where `b` is
+  the beacon of §17.7 as text and `s = Ed25519(sk_host, "dandelion-beacon/v1\n" + b)`.
+  Closing a room publishes `{…, closed: 1}`. Because relays keep these events, the
+  plaza lists open rooms right away. Hidden tables are never published.
+- **Privacy**: relays see the client's IP address, message sizes and timing, and
+  which inbox/channel tags are used (as NKN nodes see addresses). They never see
+  content. The transport can be switched off in the settings.
+
 ## 8. Wire messages
 
 Every message is `{"dp": 1, "t": "<type>", ...}`. `dp` is the wire major
@@ -219,7 +265,7 @@ and an unsupported `dp` with `{dp:1,t:"err",e:"dp"}`. Unknown fields MUST be ign
 
 | request | reply | notes |
 |---|---|---|
-| `hello {app, caps[], peers[], cnt}` | `hello {...}` | handshake + peer exchange. `caps` e.g. `ev1 sum2 blob1 pex1 rdv1 app1` |
+| `hello {app, caps[], peers[], cnt}` | `hello {...}` | handshake + peer exchange. `caps` e.g. `ev1 sum2 blob1 pex1 rdv1 app1 nos1` |
 | `push {evs[] ≤300}` | `ok {n}` | new events. MAY be sent with `noReply` and holding |
 | `sum {bs[] ≤300, all?}` | `sum {v:2, d: {scope: [count, xor, hz]}}` | digest per **scope** (§9) the responder holds, for the scopes in `bs`; with `all: true` also for its other scopes (≤ 300 total) |
 | `dsum {b, from}` | `dsum {d: {day: [count, xor]}}` | per-day digests of scope `b` for days ≥ `from` |
@@ -299,6 +345,8 @@ file can use all of them and is therefore the most robust way to run.
   events by §3.1.
 
 ### 10.4 Other layers
+- **Nostr presence** (§7.1): signed presences kept by public relays for an hour;
+  also works when NKN cannot be reached at all.
 - **Peer exchange**: `hello`/`peers` carry up to 20 recently live peers.
 - **Local cache** of peers and NKN endpoints from previous sessions.
 - **Manual**: users can paste a peer base address or an NKN endpoint.
@@ -675,7 +723,7 @@ leaving it. The platform, not the game, keeps everything around the game.
   (id → name), `ready`, `away`, `play` (current hand number, 0 = idle), `hand`,
   `scores` (seat id → total), `rounds` (≤ 30 recent results), `voice`, `mute`,
   `name`, `vis`, `lock`, `max` (members including spectators, ≤ 16), `host`,
-  `members`, `rev`. Members who are not seated are spectators: they see the
+  `members`, `rev`, `nk` (channel key, §7.1; never given to apps). Members who are not seated are spectators: they see the
   game and can chat and talk.
 - **Requests** (`ctl.c.a`): anyone: `sit {s}`, `stand`, `ready {on}`, `voice {on}`,
   `agree {hand, h}`; host only: `bot {s, name}`, `unbot {s}`, `kick {pk}`,
@@ -690,6 +738,9 @@ leaving it. The platform, not the game, keeps everything around the game.
   `hand`) and later `table.end {d, sum}`: `d` = seat id → integer score change,
   `sum` a short text. The round is stored with `players`, `h = SHA-256(canonical(d))`,
   `ok = [host]` and `bot` (true if a bot played; such rounds are for fun only).
+  The reference kit (`apps/_lib/tablekit.js`) starts a hand once at least `min`
+  seats are filled, one of them by a human, and every seated human is ready;
+  only the filled seats play (games with a fixed player count set `min = seats`).
   Each other player's game calls `table.agree {hand, d}` after verifying the hand
   itself; the platform sends `agree` with the hash, and the host adds it to `ok`
   only if it matches. Players who leave during a hand are marked `away`; their
@@ -711,8 +762,10 @@ leaving it. The platform, not the game, keeps everything around the game.
 Push-to-talk (default) or open mic with a level gate. Audio is Opus encoded
 with WebCodecs (48 kHz mono, ~20 kbit/s). Packets are batched every ~200 ms into
 `vo {q, f: [base64 packet ≤ 400 bytes] ≤ 30}` and relayed by the host to every
-member in `tb.voice`. Nobody connects directly, so no IP address is exposed;
-the price is about one second of delay. The host can mute members (chat and
+member in `tb.voice`. With the Nostr transport (§7.1) the same batches also go
+over the table channel (one hop less); receivers play whichever
+copy arrives first. Nobody connects directly, so no IP address is exposed to
+other members. The host can mute members (chat and
 voice). Everything (microphone, encoder, decoders, audio context) is released
 when the user leaves voice or the table.
 

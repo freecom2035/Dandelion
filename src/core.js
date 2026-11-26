@@ -40,7 +40,7 @@ const C = {
   MAX_SCOPES: 300,
   BUCKET_SPLIT: 2000,
 };
-const DEF_SETTINGS = { lang: 'auto', theme: 'auto', topicSub: true, rdv: true, replicate: true, cacheMB: 512, storeMB: 0 };
+const DEF_SETTINGS = { lang: 'auto', theme: 'auto', topicSub: true, rdv: true, replicate: true, cacheMB: 512, storeMB: 0, nostr: true, nostrRelays: '' };
 const storeBudget = () => (App.settings.storeMB || ((navigator.deviceMemory || 8) <= 4 ? 12 : 24)) * 1048576;
 const HEX64 = /^[0-9a-f]{64}$/, HEX128 = /^[0-9a-f]{128}$/;
 const ADDR = /^[A-Za-z0-9_-]{1,32}\.[0-9a-f]{64}$/;

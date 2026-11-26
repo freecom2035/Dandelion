@@ -792,7 +792,7 @@ Object.assign(I18N.en, {
   tblClosed_timeout: 'Lost connection to the room host.', tblClosed_away: 'You left the room.', tblDetached: 'You left the game screen — you will leave the room in {s}s unless you go back.',
   chatPh: 'Say something…', chatEmpty: 'Chat with everyone in the room, players and spectators.', send: 'Send',
   quick1: 'Hurry up 🙏', quick2: 'Nice one! 👍', quick3: 'One more hand?', quick4: 'Hahaha 😂', quick5: 'Partner, help!', quick6: 'Good game 🤝',
-  voice: 'Voice', voiceJoin: 'Join voice', voiceHint: 'relayed over NKN · no IP exposed · ~1 s delay', voiceUnsupported: 'Voice needs WebCodecs (recent Chrome, Edge, Firefox or Safari).',
+  voice: 'Voice', voiceJoin: 'Join voice', voiceHint: 'relayed over NKN · no IP exposed · ~1 s delay', voiceHintNos: 'NKN + Nostr relays · no IP exposed to members · lower delay', voiceUnsupported: 'Voice needs WebCodecs (recent Chrome, Edge, Firefox or Safari).',
   voicePtt: 'push to talk', voiceOpen: 'open mic', voiceListening: 'listening', voicePttTip: 'Hold to talk (also works with touch)', voiceTalking: 'Talking…', voiceHold: 'Hold to talk',
   voiceMicOn: 'Mic on', voiceMicOff: 'Mic off', voiceToOpen: 'Open mic', voiceToPtt: 'Push to talk', voiceLeave: 'Leave voice', voiceEcho: 'Use headphones with open mic to avoid echo.', voiceMicErr: 'Microphone unavailable: {e}',
   voiceOff: 'Join voice first', noTable: 'This app cannot use tables', badMode: 'Unknown game mode', needPlayers: 'Not enough players', password: 'Wrong room password', full: 'The room is full', badCode: 'Invalid invite code',
@@ -810,7 +810,7 @@ Object.assign(I18N['zh-CN'], {
   tblClosed_timeout: '与房主的连接已断开。', tblClosed_away: '你已离开房间。', tblDetached: '你离开了游戏界面，{s} 秒内不回去将自动退出房间。',
   chatPh: '说点什么…', chatEmpty: '和房间里所有人聊天（玩家与旁观者）。', send: '发送',
   quick1: '快点吧，等得花儿都谢了 🙏', quick2: '好牌！👍', quick3: '再来一局？', quick4: '哈哈哈 😂', quick5: '队友，救我！', quick6: '打得好 🤝',
-  voice: '语音', voiceJoin: '加入语音', voiceHint: '经 NKN 中继 · 不暴露 IP · 约 1 秒延迟', voiceUnsupported: '语音需要 WebCodecs（较新的 Chrome、Edge、Firefox 或 Safari）。',
+  voice: '语音', voiceJoin: '加入语音', voiceHint: '经 NKN 中继 · 不暴露 IP · 约 1 秒延迟', voiceHintNos: 'NKN + Nostr 双路中继 · 不向成员暴露 IP · 延迟更低', voiceUnsupported: '语音需要 WebCodecs（较新的 Chrome、Edge、Firefox 或 Safari）。',
   voicePtt: '按住说话', voiceOpen: '自由麦', voiceListening: '收听中', voicePttTip: '按住说话（触屏也可以）', voiceTalking: '正在说话…', voiceHold: '按住说话',
   voiceMicOn: '麦克风已开', voiceMicOff: '麦克风已关', voiceToOpen: '切到自由麦', voiceToPtt: '切到按住说话', voiceLeave: '退出语音', voiceEcho: '自由麦建议戴耳机，避免回声。', voiceMicErr: '无法使用麦克风：{e}',
   voiceOff: '请先加入语音', noTable: '这个应用不能使用房间', badMode: '未知的玩法', needPlayers: '人数不够', password: '房间密码错误', full: '房间已满', badCode: '邀请码无效',
@@ -828,7 +828,7 @@ Object.assign(I18N['zh-TW'], {
   tblClosed_timeout: '與房主的連線已中斷。', tblClosed_away: '你已離開房間。', tblDetached: '你離開了遊戲畫面，{s} 秒內不回去將自動退出房間。',
   chatPh: '說點什麼…', chatEmpty: '和房間裡所有人聊天（玩家與旁觀者）。', send: '送出',
   quick1: '快點吧，等到花兒都謝了 🙏', quick2: '好牌！👍', quick3: '再來一局？', quick4: '哈哈哈 😂', quick5: '隊友，救我！', quick6: '打得好 🤝',
-  voice: '語音', voiceJoin: '加入語音', voiceHint: '經 NKN 中繼 · 不暴露 IP · 約 1 秒延遲', voiceUnsupported: '語音需要 WebCodecs（較新的 Chrome、Edge、Firefox 或 Safari）。',
+  voice: '語音', voiceJoin: '加入語音', voiceHint: '經 NKN 中繼 · 不暴露 IP · 約 1 秒延遲', voiceHintNos: 'NKN + Nostr 雙路中繼 · 不向成員暴露 IP · 延遲更低', voiceUnsupported: '語音需要 WebCodecs（較新的 Chrome、Edge、Firefox 或 Safari）。',
   voicePtt: '按住說話', voiceOpen: '自由麥', voiceListening: '收聽中', voicePttTip: '按住說話（觸控也可以）', voiceTalking: '正在說話…', voiceHold: '按住說話',
   voiceMicOn: '麥克風已開', voiceMicOff: '麥克風已關', voiceToOpen: '切到自由麥', voiceToPtt: '切到按住說話', voiceLeave: '退出語音', voiceEcho: '自由麥建議戴耳機，避免回音。', voiceMicErr: '無法使用麥克風：{e}',
   voiceOff: '請先加入語音', noTable: '這個應用不能使用房間', badMode: '未知的玩法', needPlayers: '人數不夠', password: '房間密碼錯誤', full: '房間已滿', badCode: '邀請碼無效',
@@ -836,3 +836,21 @@ Object.assign(I18N['zh-TW'], {
 Object.assign(I18N.en, { tblBotN: 'Bot {n}', noRoom: 'Room not found (it may have closed)', closed: 'The room is not accepting you', denied: 'Join refused', badPass: 'Invalid password', playing: 'Not possible during a hand', notHost: 'Only the host can do that', offline: 'Not connected to the network yet', tooMany: 'Too many rooms', ownRoom: 'That is your own room' });
 Object.assign(I18N['zh-CN'], { tblBotN: '机器人{n}', noRoom: '找不到房间（可能已关闭）', closed: '房间不接受你加入', denied: '加入被拒绝', badPass: '密码格式无效', playing: '对局中不能这样做', notHost: '只有房主可以这样做', offline: '尚未连上网络', tooMany: '房间太多了', ownRoom: '这是你自己的房间' });
 Object.assign(I18N['zh-TW'], { tblBotN: '機器人{n}', noRoom: '找不到房間（可能已關閉）', closed: '房間不接受你加入', denied: '加入被拒絕', badPass: '密碼格式無效', playing: '對局中不能這樣做', notHost: '只有房主可以這樣做', offline: '尚未連上網路', tooMany: '房間太多了', ownRoom: '這是你自己的房間' });
+Object.assign(I18N.en, {
+  connected: 'connected', nostrTitle: 'Backup channel (Nostr)', nostrLayer: 'Nostr relays',
+  nostrDesc: 'Public Nostr relays carry a second, end-to-end encrypted copy of peer messages, voice in rooms and signed presence/room listings. It keeps things working when NKN is slow or unreachable and lowers voice delay. Relays see your IP address and message timing (as NKN nodes do), never the content.',
+  nostrState: '{n}/{m} relays connected · {i} in / {o} out', nostrRelays: 'Relays (one wss:// address per line; empty = defaults)',
+  nostrRelaysDesc: 'Some relays require sign-up or proof of work and will not carry these messages; a few working ones are enough.', nostrOnly: 'Backup channel (Nostr) · {n} peers',
+});
+Object.assign(I18N['zh-CN'], {
+  connected: '已连接', nostrTitle: '备用通道（Nostr）', nostrLayer: 'Nostr 中继',
+  nostrDesc: '公共 Nostr 中继为节点消息、房间语音和签名的在线信息/房间列表提供第二条端到端加密的通道：NKN 慢或连不上时照常可用，语音延迟也更低。中继能看到你的 IP 和收发时间（与 NKN 节点相同），看不到内容。',
+  nostrState: '已连接 {n}/{m} 个中继 · 收 {i} / 发 {o}', nostrRelays: '中继列表（每行一个 wss:// 地址；留空使用默认）',
+  nostrRelaysDesc: '部分中继需要注册或工作量证明，不会转发这些消息；有几个可用的就够了。', nostrOnly: '备用通道（Nostr）· {n} 个节点',
+});
+Object.assign(I18N['zh-TW'], {
+  connected: '已連線', nostrTitle: '備用通道（Nostr）', nostrLayer: 'Nostr 中繼',
+  nostrDesc: '公共 Nostr 中繼為節點訊息、房間語音和簽名的上線資訊/房間列表提供第二條端對端加密的通道：NKN 慢或連不上時照常可用，語音延遲也更低。中繼能看到你的 IP 和收發時間（與 NKN 節點相同），看不到內容。',
+  nostrState: '已連線 {n}/{m} 個中繼 · 收 {i} / 發 {o}', nostrRelays: '中繼列表（每行一個 wss:// 位址；留空使用預設）',
+  nostrRelaysDesc: '部分中繼需要註冊或工作量證明，不會轉發這些訊息；有幾個可用的就夠了。', nostrOnly: '備用通道（Nostr）· {n} 個節點',
+});

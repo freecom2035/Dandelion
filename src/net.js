@@ -21,12 +21,14 @@ const Net = {
   connecting: false, lastDial: 0, lastSync: 0, lastTopic: 0, lastVisit: 0, onlineAt: 0, notReady: 0,
   syncing: new Set(), fwd: [], fwdT: 0, slowQ: [], slowT: 0, savePeersT: 0, visiting: false,
   layer: { topic: null, rdv: null },
-  relay: false, intro: new Map(), sm: new Map(), lonelySince: 0, lastDecay: 0,
+  relay: false, intro: new Map(), sm: new Map(), lonelySince: 0, lastDecay: 0, mx: new Map(),
 
   async init() {
     for (const p of await DB.all('peers')) if (ADDR.test(p.addr)) this.peers.set(p.addr, Object.assign(p, { live: 0, dialing: false }));
     this.nodes = (await kvGet('nodes', [])).filter((n) => n && normNode(n.u));
     this.kv = await kvGet('net', {});
+    this.addr = this.addr || (this.devId ? this.devId + '.' : '') + App.me.pk;
+    Nos.start();
     this.connect();
     setInterval(() => this.tick(), 4000);
   },
@@ -34,6 +36,11 @@ const Net = {
   saveNodes() { kvSet('nodes', this.nodes); },
   setState(s) { if (this.state !== s) { this.state = s; UI.netChanged(); } },
   ready() { try { return !this.relay && !!this.c && this.c.readyClientIDs().length > 0; } catch { return false; } },
+  /* some transport is up: NKN, or the Nostr relays (§8.7) */
+  up() { return this.ready() || (!this.relay && Nos.ready()); },
+  caps() { return Nos.on ? [...C.CAPS, 'nos1'] : C.CAPS; },
+  pkOf: (addr) => addr.slice(addr.lastIndexOf('.') + 1),
+  noteCaps(addr, caps) { const p = Array.isArray(caps) && this.addPeer(addr, 'inbound'); if (p) p.caps = caps.slice(0, 20).map((x) => str(x, 20)); },
   active() { const now = Date.now(); return [...this.peers.values()].filter((p) => p.live > now - C.LIVE_MS); },
   /* bounded fan-out: prefer peers we dialled ourselves (harder to eclipse) and peers that have been useful */
   pick(n, except) {
@@ -201,7 +208,7 @@ const Net = {
     const n = (this.bad.get(src) || 0) + 1; this.bad.set(src, n);
     if (n === 50) log('ignoring peer sending invalid data', src, why);
   },
-  helloMsg() { return { t: 'hello', app: C.APP, caps: C.CAPS, peers: this.sample(20), cnt: Store.ev.size }; },
+  helloMsg() { return { t: 'hello', app: C.APP, caps: this.caps(), peers: this.sample(20), cnt: Store.ev.size }; },
   /* Dial candidates round-robin across the source that introduced them (manual, topic, rendezvous,
      each introducing peer …) so that no single introducer can fill all of our outbound slots. */
   dialSome() {
@@ -219,7 +226,7 @@ const Net = {
     for (const p of cands) this.hello(p.addr);
   },
   async hello(addr) {
-    const p = this.addPeer(addr, 'dial') || this.peers.get(addr); if (!p || p.dialing || !this.ready()) return false;
+    const p = this.addPeer(addr, 'dial') || this.peers.get(addr); if (!p || p.dialing || !this.up()) return false;
     p.dialing = true;
     try {
       const r = await this.req(addr, this.helloMsg(), 12000);
@@ -232,17 +239,37 @@ const Net = {
   },
 
   /* messaging */
-  async req(addr, m, timeout = 15000) {
-    if (!this.ready()) throw new Error('offline');
-    const r = await this.c.send(addr, JSON.stringify(Object.assign({ dp: C.DP }, m)), { responseTimeout: timeout });
-    if (r == null) throw new Error('noreply');
-    const o = JSON.parse(typeof r === 'string' ? r : td.decode(r));
-    if (!o || typeof o !== 'object' || typeof o.t !== 'string') throw new Error('bad reply');
-    return o;
+  /* NKN first; when the peer also listens on Nostr and NKN has not answered after a moment, the same
+     request (same `mx`, so it is handled once) goes over Nostr too and the first reply wins */
+  req(addr, m, timeout = 15000) {
+    const nk = this.ready(), ns = Nos.reach(addr);
+    if (!nk && !ns) return Promise.reject(new Error('offline'));
+    const s = JSON.stringify(Object.assign({ dp: C.DP }, m, nk && ns ? { mx: hex(rnd(6)) } : null));
+    const parse = (r) => {
+      if (r == null) throw new Error('noreply');
+      const o = JSON.parse(typeof r === 'string' ? r : td.decode(r));
+      if (!o || typeof o !== 'object' || typeof o.t !== 'string') throw new Error('bad reply');
+      return o;
+    };
+    if (!ns) return this.c.send(addr, s, { responseTimeout: timeout }).then(parse);
+    if (!nk) return Nos.req(addr, s, timeout).then(parse);
+    return new Promise((res, rej) => {
+      let done = false, legs = 1, fails = 0, t2 = 0, err = null;
+      const ok = (r) => { if (done) return; let o; try { o = parse(r); } catch (e) { fail(e); return; } done = true; clearTimeout(t2); res(o); };
+      const fail = (e) => { if (done) return; err = err || e; if (++fails >= legs) { if (t2) { clearTimeout(t2); t2 = 0; nos(); } else { done = true; rej(err); } } };
+      const nos = () => { t2 = 0; legs++; Nos.req(addr, s, timeout).then(ok, fail); };
+      t2 = setTimeout(nos, Math.min(2500, timeout / 3));
+      this.c.send(addr, s, { responseTimeout: timeout }).then(ok, fail);
+    });
   },
+  /* room traffic to peers on both transports goes both ways (deduplicated by `mx`) for latency and redundancy */
   sendNo(addr, m, hold = 0) {
-    if (!this.ready()) return;
-    this.c.send(addr, JSON.stringify(Object.assign({ dp: C.DP }, m)), { noReply: true, msgHoldingSeconds: hold }).catch(() => {});
+    const nk = this.ready(), ns = Nos.reach(addr);
+    if (!nk && !ns) return;
+    const dup = nk && ns && m.t === 'room' && m.op !== 'vo';
+    const s = JSON.stringify(Object.assign({ dp: C.DP }, m, dup ? { mx: hex(rnd(6)) } : null));
+    if (nk) this.c.send(addr, s, { noReply: true, msgHoldingSeconds: hold }).catch(() => {});
+    if (ns && (!nk || dup)) Nos.send(addr, s);
   },
   rateOk(src) {
     const now = Date.now(); let b = this.rate.get(src);
@@ -253,6 +280,17 @@ const Net = {
     let m;
     try { m = JSON.parse(typeof payload === 'string' ? payload : td.decode(payload)); } catch { return false; }
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return false;
+    if (typeof m.mx === 'string' && m.mx.length <= 16) {
+      const k = src + '|' + m.mx, hit = this.mx.get(k);
+      if (hit) return hit.r;
+      const h = { at: Date.now(), r: false }; this.mx.set(k, h);
+      if (this.mx.size > 4000) for (const x of [...this.mx.keys()].slice(0, 1500)) this.mx.delete(x);
+      h.r = this.handle(src, m);
+      return h.r;
+    }
+    return this.handle(src, m);
+  },
+  async handle(src, m) {
     const J = (o) => JSON.stringify(Object.assign({ dp: C.DP }, o));
     const busy = () => J({ t: 'err', e: 'busy' });
     if (m.dp !== C.DP) return J({ t: 'err', e: 'dp' });
@@ -317,7 +355,7 @@ const Net = {
     if (ids.length) await this.fetchIds(ids, src ? [src] : null);
   },
   async fetchIds(ids, from) {
-    ids = ids.filter((id) => !Store.ev.has(id)); if (!ids.length || !this.ready()) return 0;
+    ids = ids.filter((id) => !Store.ev.has(id)); if (!ids.length || !this.up()) return 0;
     let n = 0;
     for (const a of from || this.pick(3)) {
       try {
@@ -338,7 +376,7 @@ const Net = {
   /* own new events: bounded fan-out to live peers, store-and-forward to a few recently seen offline
      peers, and one rendezvous mailbox */
   async broadcast(evs) {
-    if (!this.ready()) return;
+    if (!this.up()) return;
     const targets = this.pick(C.FANOUT), acked = [];
     await Promise.all(targets.map(async (a) => { try { const r = await this.req(a, { t: 'push', evs }, 20000); if (r.t === 'ok') acked.push(a); } catch { /* offline */ } }));
     if (acked.length) Store.clearPend(evs.map((e) => e.id));
@@ -348,7 +386,7 @@ const Net = {
     if (App.settings.rdv) this.sendNo(this.rdvAddr(randInt(C.RDV_N)), { t: 'ann', peers: [this.addr, ...this.sample(8)], evs }, C.HOLD_RDV);
   },
   async flushPending(addrs) {
-    if (!Store.pend.size || !this.ready()) return;
+    if (!Store.pend.size || !this.up()) return;
     const evs = [...Store.pend].map((id) => Store.ev.get(id)).filter(Boolean).map((r) => r.ev).slice(0, 600);
     for (const a of addrs || this.pick(4)) if (await this.pushTo(a, evs)) { Store.clearPend(evs.map((e) => e.id)); break; }
   },
@@ -358,7 +396,7 @@ const Net = {
      id prefix for large days) → fetch. Scopes that stay different after a full pass are memoised so
      a peer holding content we refuse (spam, beyond our horizon) costs nothing on later rounds. */
   async sync(addr) {
-    if (this.syncing.has(addr) || !this.ready()) return;
+    if (this.syncing.has(addr) || !this.up()) return;
     const peer = this.peers.get(addr); if (peer && peer.caps && peer.caps.length && !peer.caps.includes('sum2')) return;
     this.syncing.add(addr); UI.netChanged();
     const ok = (r, t) => { if (r.t === 'err' && r.e === 'busy') throw new Error('busy'); return r.t === t && r.d && typeof r.d === 'object'; };
@@ -499,15 +537,14 @@ const Net = {
   },
 
   tick() {
-    if (!this.c) return;
+    Nos.tick();
     const now = Date.now();
-    if (!this.ready()) {
+    if (this.c && !this.ready()) {
       if (!this.notReady) this.notReady = now;
       this.setState('connecting');
       if (now - this.notReady > 60000) this.reset();
-      return;
-    }
-    this.notReady = 0; this.setState('on');
+    } else if (this.c) { this.notReady = 0; this.setState('on'); }
+    if (!this.up()) return;
     const act = this.active(), out = act.filter((p) => p.out);
     /* keepalive only for peers we dialled; inbound peers keep themselves alive, so cost stays flat when we are popular */
     for (const p of out.slice(0, 16)) if (now - (p.ping || 0) > 60000 && now - p.live > 50000) { p.ping = now; this.hello(p.addr); }

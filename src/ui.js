@@ -286,9 +286,9 @@ const UI = {
   renderPill() {
     const el = $('#netPill'); if (!el) return;
     const rl = Net.relay ? (Tabs.net && Date.now() - Tabs.net.at < 15000 ? Tabs.net : null) : null;
-    const n = rl ? rl.n : Net.active().length, st = Net.relay ? (rl ? rl.st : 'connecting') : Net.state;
-    const dot = st === 'on' ? (n ? 'ok' : 'warn') : st === 'connecting' ? 'warn' : 'bad';
-    const txt = (st === 'on' ? (n ? t('onlinePeers', { n }) : t('searchingPeers')) : st === 'connecting' ? t('connecting') : t('offlineLocal')) + (Net.relay ? ' · ' + t('relayTab') : '');
+    const n = rl ? rl.n : Net.active().length, st = Net.relay ? (rl ? rl.st : 'connecting') : !Net.ready() && Nos.ready() ? 'nostr' : Net.state;
+    const dot = st === 'on' ? (n ? 'ok' : 'warn') : st === 'connecting' || st === 'nostr' ? 'warn' : 'bad';
+    const txt = (st === 'on' ? (n ? t('onlinePeers', { n }) : t('searchingPeers')) : st === 'nostr' ? t('nostrOnly', { n }) : st === 'connecting' ? t('connecting') : t('offlineLocal')) + (Net.relay ? ' · ' + t('relayTab') : '');
     setHTML(el, `<span class="dot ${dot}"></span><span class="grow ell">${txt}</span>${Store.pend.size ? `<span class="tag pend">⏳ ${Store.pend.size}</span>` : ''}`);
     setHTML($('#meBtn'), `${avatar(App.me.pk, 30)}<div style="min-width:0"><div class="ell"><b>${esc(nameOf(App.me.pk))}</b></div><div class="small muted mono">#${App.me.pk.slice(0, 8)}</div></div>`);
   },
@@ -488,6 +488,7 @@ const UI = {
     if (k === 'replicate' && el.checked) { App.dropped.clear(); saveApp('dropped'); }
     if (k === 'lang') { applyLang(); this.renderShell(); this.renderAll(); this.openSettings('appearance'); }
     if (k === 'topicSub' && el.checked) Net.subscribeTopic();
+    if (k === 'nostr' || k === 'nostrRelays') { if (App.settings.nostr === false) Nos.stop(); else Nos.restart(); }
     if (k === 'replicate' && el.checked) Rep.scanAll();
     if (k === 'cacheMB') Blobs.evict();
     this.netChanged();
