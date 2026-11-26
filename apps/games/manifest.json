@@ -1,0 +1,14 @@
+{
+  "name": "games",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "🎮",
+  "title": { "en": "Game Hall", "zh-CN": "游戏大厅", "zh-TW": "遊戲大廳" },
+  "desc": {
+    "en": "Home for game plugins. Games install into the hall as sub-apps and get only the permissions the hall allows.",
+    "zh-CN": "游戏插件的家。游戏作为二级插件安装进大厅，只能获得大厅允许的权限。",
+    "zh-TW": "遊戲插件的家。遊戲作為二級插件安裝進大廳，只能獲得大廳允許的權限。"
+  },
+  "permissions": ["children", "storage"],
+  "slots": { "game": { "allow": ["storage", "identity", "social", "publish", "sign", "rooms"] } }
+}

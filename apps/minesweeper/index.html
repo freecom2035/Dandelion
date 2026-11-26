@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Minesweeper Duel</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font-family:var(--font,system-ui,sans-serif);background:var(--bg,#0f1115);color:var(--tx,#e8e8ea);font-size:14px;-webkit-user-select:none;user-select:none}
+.wrap{max-width:1100px;margin:0 auto;padding:14px 18px 40px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line,#2a2e38);margin-bottom:14px;overflow-x:auto}
+.tabs button{border:0;background:none;color:var(--tx2,#aaa);padding:10px 12px;cursor:pointer;border-bottom:2px solid transparent;font:inherit;white-space:nowrap}
+.tabs button.on{color:var(--tx,#eee);border-color:var(--ac,#f6b93b)}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.box{background:var(--panel,#181b22);border:1px solid var(--line,#2a2e38);border-radius:var(--r,14px);padding:14px 16px;margin-bottom:12px}
+.box h3{margin:0 0 8px;font-size:15px}
+.muted{color:var(--tx3,#888)}.small{font-size:12.5px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--line2,#363b47);background:var(--panel2,#1d2029);color:inherit;cursor:pointer;font:inherit;font-weight:550}
+.btn:hover{border-color:var(--ac,#f6b93b)}
+.btn.pri{background:var(--ac,#f6b93b);border-color:transparent;color:#1a1300}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px}
+select,input{font:inherit;color:inherit;background:var(--panel2,#1d2029);border:1px solid var(--line,#2a2e38);border-radius:9px;height:34px;padding:0 10px}
+.seg{display:inline-flex;border:1px solid var(--line,#2a2e38);border-radius:10px;overflow:hidden}
+.seg button{border:0;background:none;color:var(--tx2,#aaa);padding:7px 12px;cursor:pointer;font:inherit}
+.seg button.on{background:var(--ac,#f6b93b);color:#1a1300}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:1px 7px;border-radius:6px;background:var(--panel2,#1d2029);border:1px solid var(--line,#2a2e38);color:var(--tx2,#aaa)}
+.tag.ok{color:var(--ok,#3ecf8e)}.tag.bad{color:var(--bad,#ef5b5b)}.tag.ac{color:var(--ac,#f6b93b)}
+.room{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line,#2a2e38)}
+.room:first-child{border-top:0}
+.game{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.board{display:inline-grid;gap:2px;padding:8px;background:var(--panel,#181b22);border:1px solid var(--line,#2a2e38);border-radius:12px;touch-action:manipulation}
+.board b{width:var(--cs,26px);height:var(--cs,26px);display:grid;place-items:center;border-radius:5px;font-weight:800;font-size:calc(var(--cs,26px)*.55);cursor:pointer;background:var(--line2,#363b47);transition:background .08s}
+.board b.c:hover{background:color-mix(in srgb,var(--ac,#f6b93b) 35%,var(--line2,#363b47))}
+.board b.o{background:var(--panel2,#1d2029);cursor:default}
+.board b.f::after{content:"🚩";font-size:calc(var(--cs,26px)*.55)}
+.board b.m::after{content:"💣";font-size:calc(var(--cs,26px)*.55)}
+.board b.x{background:var(--bad,#ef5b5b)}
+.n1{color:#4ea3ff}.n2{color:#3ecf8e}.n3{color:#ef5b5b}.n4{color:#a77bff}.n5{color:#f0883e}.n6{color:#2ec8c8}.n7{color:#e8e8ea}.n8{color:#999}
+.side{min-width:220px;flex:1}
+.pl{padding:8px 0;border-top:1px solid var(--line,#2a2e38)}
+.pl:first-child{border-top:0}
+.bar{height:6px;border-radius:3px;background:var(--line,#2a2e38);overflow:hidden;margin-top:5px}
+.bar i{display:block;height:100%;background:var(--ac,#f6b93b);transition:width .25s}
+.big{font-size:28px;font-weight:800;font-variant-numeric:tabular-nums}
+.count{font-size:64px;font-weight:900;text-align:center;padding:30px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:7px 8px;border-top:1px solid var(--line,#2a2e38);font-size:13px}
+th{color:var(--tx3,#888);font-weight:600;border-top:0}
+td.num{font-variant-numeric:tabular-nums}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--panel,#181b22);border:1px solid var(--line2,#363b47);padding:9px 14px;border-radius:10px;font-size:13px;z-index:9;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+details{margin-top:6px}summary{cursor:pointer;color:var(--tx2,#aaa)}
+.mono{font-family:var(--mono,ui-monospace,monospace);font-size:12px;word-break:break-all}
+.av{width:18px;height:18px;border-radius:5px;display:inline-grid;place-items:center;font-size:10px;font-weight:800;color:#1a1300}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+</div>
+<script id="logic">
+/* Pure game logic: deterministic board, replay, statement verification, ratings (§17.10). No platform calls. */
+const MS = (() => {
+  const PRESETS = { b: { w: 9, h: 9, m: 10, cap: 300000 }, i: { w: 16, h: 16, m: 40, cap: 900000 }, e: { w: 30, h: 16, m: 99, cap: 1800000 } };
+  const HEX64 = /^[0-9a-f]{64}$/, HEX16 = /^[0-9a-f]{16}$/;
+  function canon(v) {
+    if (v === null) return 'null';
+    switch (typeof v) {
+      case 'number': if (!Number.isSafeInteger(v) || Object.is(v, -0)) throw new Error('non-integer'); return String(v);
+      case 'boolean': return v ? 'true' : 'false';
+      case 'string': return JSON.stringify(v);
+      case 'object':
+        if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+        return '{' + Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+    }
+    throw new Error('bad type');
+  }
+  const ror = (x, n) => (x >>> n) | (x << (32 - n));
+  const KS = [], H0 = [];
+  (() => { const pr = []; for (let n = 2; pr.length < 64; n++) if (pr.every((p) => n % p)) pr.push(n); for (let i = 0; i < 64; i++) { KS.push((Math.cbrt(pr[i]) % 1) * 4294967296 >>> 0); if (i < 8) H0.push((Math.sqrt(pr[i]) % 1) * 4294967296 >>> 0); } })();
+  function sha256hex(str) {
+    const msg = new TextEncoder().encode(str), l = msg.length, nb = ((l + 9 + 63) >> 6) << 6;
+    const b = new Uint8Array(nb); b.set(msg); b[l] = 0x80;
+    const dv = new DataView(b.buffer); dv.setUint32(nb - 4, (l * 8) >>> 0); dv.setUint32(nb - 8, Math.floor(l / 536870912));
+    const H = H0.slice(), w = new Uint32Array(64);
+    for (let o = 0; o < nb; o += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+      for (let i = 16; i < 64; i++) { const a = w[i - 15], c = w[i - 2]; w[i] = (w[i - 16] + (ror(a, 7) ^ ror(a, 18) ^ (a >>> 3)) + w[i - 7] + (ror(c, 17) ^ ror(c, 19) ^ (c >>> 10))) >>> 0; }
+      let [a, bb, c, d, e, f, g, h] = H;
+      for (let i = 0; i < 64; i++) {
+        const t1 = (h + (ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)) + ((e & f) ^ (~e & g)) + KS[i] + w[i]) >>> 0;
+        const t2 = ((ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)) + ((a & bb) ^ (a & c) ^ (bb & c))) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = bb; bb = a; a = (t1 + t2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + bb) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    return H.map((x) => x.toString(16).padStart(8, '0')).join('');
+  }
+  const hash = (v) => sha256hex(canon(v));
+  const seedOf = (gid, reveals) => hash({ g: gid, r: reveals });
+  function rng(seed) {
+    let a = parseInt(seed.slice(0, 8), 16) >>> 0, b = parseInt(seed.slice(8, 16), 16) >>> 0, c = parseInt(seed.slice(16, 24), 16) >>> 0, d = parseInt(seed.slice(24, 32), 16) >>> 0;
+    const next = () => { const t = (((a + b) | 0) + d) | 0; d = (d + 1) | 0; a = b ^ (b >>> 9); b = (c + (c << 3)) | 0; c = (c << 21) | (c >>> 11); c = (c + t) | 0; return t >>> 0; };
+    for (let i = 0; i < 24; i++) next();
+    return next;
+  }
+  function nbrs(L, i) {
+    const x = i % L.w, y = (i / L.w) | 0, out = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < L.w && Y < L.h) out.push(Y * L.w + X);
+    }
+    return out;
+  }
+  /* mines never touch the centre 3×3, which is opened for everyone at t = 0 */
+  function layout(seed, w, h, m) {
+    const n = w * h, cx = w >> 1, cy = h >> 1, ex = new Set(), cand = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) ex.add((cy + dy) * w + cx + dx);
+    for (let i = 0; i < n; i++) if (!ex.has(i)) cand.push(i);
+    const r = rng(seed);
+    for (let i = 0; i < m; i++) { const j = i + (r() % (cand.length - i)); const tmp = cand[i]; cand[i] = cand[j]; cand[j] = tmp; }
+    const L = { w, h, m, n, mine: new Uint8Array(n), cnt: new Uint8Array(n), start: cy * w + cx };
+    for (let i = 0; i < m; i++) L.mine[cand[i]] = 1;
+    for (let i = 0; i < n; i++) if (!L.mine[i]) for (const k of nbrs(L, i)) L.cnt[i] += L.mine[k];
+    return L;
+  }
+  function flood(g, i) {
+    const st = [i];
+    while (st.length) {
+      const k = st.pop(); if (g.open[k]) continue;
+      g.open[k] = 1; g.flag[k] = 0; g.opened++;
+      if (g.L.cnt[k] === 0) for (const nb of nbrs(g.L, k)) if (!g.open[nb] && !g.L.mine[nb]) st.push(nb);
+    }
+  }
+  function newGame(seed, w, h, m) {
+    const L = layout(seed, w, h, m);
+    const g = { L, open: new Uint8Array(L.n), flag: new Uint8Array(L.n), opened: 0, dead: false, won: false, moves: [], last: 0, boom: -1, endT: 0 };
+    flood(g, L.start);
+    return g;
+  }
+  /* moves are recorded as a flat list [cell, Δt, cell, Δt, …]; only reveals that change the board are recorded */
+  function reveal(g, i, t, rec = true) {
+    if (g.dead || g.won || g.open[i] || g.flag[i]) return false;
+    if (rec) { t = Math.max(g.last, Math.round(t)); g.moves.push(i, t - g.last); g.last = t; }
+    if (g.L.mine[i]) { g.dead = true; g.boom = i; g.endT = g.last; return true; }
+    flood(g, i);
+    if (g.opened === g.L.n - g.L.m) { g.won = true; g.endT = g.last; }
+    return true;
+  }
+  function chord(g, i, t) {
+    if (!g.open[i] || !g.L.cnt[i] || g.dead || g.won) return false;
+    const ns = nbrs(g.L, i);
+    if (ns.filter((k) => g.flag[k]).length !== g.L.cnt[i]) return false;
+    let any = false;
+    for (const k of ns) { if (g.dead) break; if (!g.open[k] && !g.flag[k]) any = reveal(g, k, t) || any; }
+    return any;
+  }
+  function replay(seed, w, h, m, moves) {
+    if (!Array.isArray(moves) || moves.length % 2 || moves.length > 2 * w * h) return null;
+    const g = newGame(seed, w, h, m); let t = 0, acts = 0;
+    for (let k = 0; k < moves.length; k += 2) {
+      const i = moves[k], dt = moves[k + 1];
+      if (!Number.isSafeInteger(i) || i < 0 || i >= g.L.n || !Number.isSafeInteger(dt) || dt < 0) return null;
+      if (g.dead || g.won || g.open[i]) return null;
+      t += dt; if (dt > 0 || k === 0) acts++;
+      reveal(g, i, t, false);
+    }
+    if (t > 3600000) return null;
+    const plausible = !(acts > 20 && t > 0 && acts / (t / 1000) > 20);
+    return { ok: g.won, ms: t, cells: g.opened, dead: g.dead, plausible };
+  }
+  const better = (res) => (a, b) => {
+    const x = res[a], y = res[b];
+    if (x.ok !== y.ok) return x.ok ? -1 : 1;
+    if (x.ok) return x.ms - y.ms || (a < b ? -1 : 1);
+    return y.cells - x.cells || x.ms - y.ms || (a < b ? -1 : 1);
+  };
+  const rankOf = (res) => Object.keys(res).sort(better(res));
+  const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+  /* structural + replay check; signatures are checked by the caller (platform attest.verify) */
+  function checkStmt(s) {
+    if (!isObj(s) || s.g !== 'minesweeper' || s.v !== 1 || typeof s.id !== 'string' || !HEX16.test(s.id)) return 'format';
+    const P = PRESETS[s.lvl]; if (!P || s.w !== P.w || s.h !== P.h || s.m !== P.m || !Number.isSafeInteger(s.t0)) return 'preset';
+    const pl = s.players;
+    if (!Array.isArray(pl) || pl.length < 2 || pl.length > 6 || pl.some((p, i) => typeof p !== 'string' || !HEX64.test(p) || (i && pl[i - 1] >= p))) return 'players';
+    if (!isObj(s.commits) || !isObj(s.reveals) || Object.keys(s.commits).length !== pl.length || Object.keys(s.reveals).length !== pl.length) return 'commits';
+    for (const p of pl) if (typeof s.reveals[p] !== 'string' || !HEX64.test(s.reveals[p]) || s.commits[p] !== hash({ r: s.reveals[p] })) return 'reveal';
+    if (!isObj(s.res) || !Object.keys(s.res).length || Object.keys(s.res).some((p) => !pl.includes(p))) return 'res';
+    const seed = seedOf(s.id, s.reveals);
+    for (const [p, r] of Object.entries(s.res)) {
+      if (!isObj(r)) return 'res';
+      const x = replay(seed, P.w, P.h, P.m, r.mv);
+      if (!x || !x.plausible || x.ok !== r.ok || x.ms !== r.ms || x.cells !== r.cells || r.ms > P.cap + 15000) return 'replay:' + p.slice(0, 8);
+    }
+    if (canon(s.rank) !== canon(rankOf(s.res))) return 'rank';
+    return null;
+  }
+  /* pairwise Elo over verified matches in time order; each pair counts at most 5 times per UTC day */
+  function ratings(matches) {
+    const R = new Map(), st = new Map(), pairs = new Map();
+    const S = (p) => { let x = st.get(p); if (!x) st.set(p, (x = { n: 0, w: 0, best: {} })); return x; };
+    for (const m of [...matches].sort((a, b) => a.s.t0 - b.s.t0)) {
+      const rk = m.s.rank, n = rk.length, day = Math.floor(m.s.t0 / 864e5);
+      for (const p of rk) { const x = S(p); x.n++; const r = m.s.res[p]; if (r.ok && (!x.best[m.s.lvl] || r.ms < x.best[m.s.lvl])) x.best[m.s.lvl] = r.ms; }
+      if (n < 2) continue;
+      S(rk[0]).w++;
+      const K = 32 / (n - 1), d = new Map();
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const a = rk[i], b = rk[j], key = (a < b ? a + b : b + a) + day, c = pairs.get(key) || 0;
+        if (c >= 5) continue; pairs.set(key, c + 1);
+        const ra = R.get(a) ?? 1200, rb = R.get(b) ?? 1200, ea = 1 / (1 + 10 ** ((rb - ra) / 400));
+        d.set(a, (d.get(a) || 0) + K * (1 - ea)); d.set(b, (d.get(b) || 0) - K * (1 - ea));
+      }
+      for (const [p, x] of d) R.set(p, (R.get(p) ?? 1200) + x);
+    }
+    return [...st.entries()].map(([pk, x]) => ({ pk, r: Math.round(R.get(pk) ?? 1200), ...x })).sort((a, b) => b.r - a.r || b.w - a.w);
+  }
+  return { PRESETS, canon, sha256hex, hash, seedOf, layout, newGame, reveal, chord, replay, rankOf, checkStmt, ratings, nbrs };
+})();
+</script>
+<script>
+/* ---------- UI and multiplayer protocol ---------- */
+const L = {
+  en: {
+    battle: '⚔️ Battle', solo: '🧩 Practice', board: '🏆 Leaderboard', hist: '📜 My games', trust: '🔐 Fairness',
+    b: 'Beginner 9×9', i: 'Intermediate 16×16', e: 'Expert 30×16',
+    create: 'Create room', players: 'Players', rooms: 'Open rooms nearby', noRooms: 'No open rooms seen yet. Create one or join by invite code.', join: 'Join',
+    joinCode: 'Join by invite code', code: 'Invite code', invite: 'Invite code (share with friends)', copy: 'Copy', copied: 'Copied',
+    roomOf: '{n}\'s room', host: 'host', you: 'you', start: 'Start', leave: 'Leave', waitHost: 'Waiting for the host to start…', needTwo: 'Need at least 2 players',
+    level: 'Level', maxP: 'Max players', inProgress: 'A game is in progress — you will join the next one.',
+    phase_commit: 'Generating a fair board (commit)…', phase_reveal: 'Generating a fair board (reveal)…', phase_sign: 'Verifying and co-signing the result…',
+    go: 'Go!', time: 'Time', cells: 'cells', cellsH: 'Cells', won: 'cleared', dead: 'boom', playing: 'playing', timeout: 'time up', left: 'left',
+    result: 'Result', rank: '#', player: 'Player', status: 'Status', verified: 'co-signed by all {n} players', published: 'Published to the network',
+    again: 'Play again', back: 'Back to lobby', flagMode: '🚩 Flag mode', new: 'New game', best: 'Best', unverified: 'local, unverified',
+    rating: 'Rating', games: 'Games', wins: 'Wins', bestT: 'Best time', trustedOnly: 'Only players in my trust network', loading: 'Verifying match records…',
+    lbNote: 'Every record is re-verified locally: all signatures, the commit-reveal board seed, and a full replay of every player’s moves. {ok} verified · {bad} rejected.',
+    noLb: 'No verified matches yet.', histNone: 'No games yet.', when: 'When', lvl: 'Level', place: 'Place',
+    relay: 'Rooms need the network tab: this tab is a relay (Dandelion is open in another tab).', offline: 'Not connected to the network yet.', err: 'Error: {e}',
+    hostLeft: 'The host closed the room.', refused: 'Refused to sign: {why}', joined: '{n} joined', leftT: '{n} left',
+    trustText: `How results are made trustworthy without a server:
+1. Fair board — every player commits to a random secret (hash), then all secrets are revealed; the board seed is the hash of all of them, so nobody (not even the host) can pick the board.
+2. Same start — mines never touch the centre 3×3, which is opened for everybody at t = 0.
+3. Replayable — each player's moves (cell + time) are part of the result; anyone can replay them and get the exact same outcome and time.
+4. Witnessed — players watch each other's progress live and refuse to sign a result whose claimed times are much earlier than when the moves actually arrived.
+5. Co-signed — the final statement is signed by every remaining player with their Dandelion identity; it is published as an app event and spreads like posts.
+6. Leaderboard — every client re-checks everything locally (signatures, seed, replay, ranking), dedupes by statement hash, and computes Elo. Each pair of players counts at most 5 times per day.
+Limits: bots and sock-puppet accounts cannot be ruled out cryptographically. Use “only my trust network” to count only players vouched for by you or people you trust (the forum's web of trust).`,
+  },
+  'zh-CN': {
+    battle: '⚔️ 对战', solo: '🧩 练习', board: '🏆 排行榜', hist: '📜 我的战绩', trust: '🔐 公平性',
+    b: '初级 9×9', i: '中级 16×16', e: '高级 30×16',
+    create: '创建房间', players: '玩家', rooms: '附近的开放房间', noRooms: '还没看到开放房间。创建一个，或用邀请码加入。', join: '加入',
+    joinCode: '用邀请码加入', code: '邀请码', invite: '邀请码（发给朋友）', copy: '复制', copied: '已复制',
+    roomOf: '{n} 的房间', host: '房主', you: '你', start: '开始', leave: '离开', waitHost: '等待房主开始…', needTwo: '至少需要 2 名玩家',
+    level: '难度', maxP: '人数上限', inProgress: '对局进行中，你将加入下一局。',
+    phase_commit: '正在公平生成雷盘（承诺）…', phase_reveal: '正在公平生成雷盘（揭示）…', phase_sign: '正在验证并联署结果…',
+    go: '开始！', time: '用时', cells: '格', cellsH: '格数', won: '已完成', dead: '踩雷', playing: '进行中', timeout: '超时', left: '离开',
+    result: '结果', rank: '名次', player: '玩家', status: '状态', verified: '已由全部 {n} 名玩家联署', published: '已发布到网络',
+    again: '再来一局', back: '返回大厅', flagMode: '🚩 插旗模式', new: '新游戏', best: '最佳', unverified: '本地记录，未经验证',
+    rating: '积分', games: '场次', wins: '胜场', bestT: '最佳用时', trustedOnly: '只统计我信任网络中的玩家', loading: '正在验证对局记录…',
+    lbNote: '每条记录都在本地重新验证：全部签名、承诺-揭示雷盘种子、逐步重放每位玩家的操作。已验证 {ok} 条 · 拒绝 {bad} 条。',
+    noLb: '还没有经过验证的对局。', histNone: '还没有对局。', when: '时间', lvl: '难度', place: '名次',
+    relay: '房间功能需要联网标签页：当前标签页是中继（Dandelion 已在另一个标签页打开）。', offline: '尚未连接到网络。', err: '错误：{e}',
+    hostLeft: '房主关闭了房间。', refused: '拒绝签名：{why}', joined: '{n} 加入了', leftT: '{n} 离开了',
+    trustText: `没有服务器，结果如何可信：
+1. 公平雷盘：每位玩家先提交随机秘密的哈希（承诺），全部到齐后再公开秘密（揭示）；雷盘种子是所有秘密的哈希，任何人（包括房主）都无法挑选雷盘。
+2. 同一起点：中心 3×3 不会有雷，开局时为所有人同时打开。
+3. 可重放：每位玩家的操作（格子 + 时间）都写入结果，任何人重放都能得到完全相同的结果和用时。
+4. 有见证：玩家实时看到彼此的进度；如果某人声称的用时明显早于其操作实际到达的时间，其他人会拒绝签名。
+5. 全员联署：最终结果由所有在场玩家用各自的 Dandelion 身份签名，作为应用事件发布，像帖子一样在网络中传播。
+6. 排行榜：每个客户端都在本地重新校验（签名、种子、重放、名次），按结果哈希去重，再计算 Elo 积分；同一对玩家每天最多计 5 局。
+局限：机器人和小号无法用密码学排除。勾选「只统计我信任网络中的玩家」，只计入你或你信任的人认可过的玩家（论坛的信任网络）。`,
+  },
+  'zh-TW': {
+    battle: '⚔️ 對戰', solo: '🧩 練習', board: '🏆 排行榜', hist: '📜 我的戰績', trust: '🔐 公平性',
+    b: '初級 9×9', i: '中級 16×16', e: '高級 30×16',
+    create: '建立房間', players: '玩家', rooms: '附近的開放房間', noRooms: '還沒看到開放房間。建立一個，或用邀請碼加入。', join: '加入',
+    joinCode: '用邀請碼加入', code: '邀請碼', invite: '邀請碼（傳給朋友）', copy: '複製', copied: '已複製',
+    roomOf: '{n} 的房間', host: '房主', you: '你', start: '開始', leave: '離開', waitHost: '等待房主開始…', needTwo: '至少需要 2 名玩家',
+    level: '難度', maxP: '人數上限', inProgress: '對局進行中，你將加入下一局。',
+    phase_commit: '正在公平產生雷盤（承諾）…', phase_reveal: '正在公平產生雷盤（揭示）…', phase_sign: '正在驗證並聯署結果…',
+    go: '開始！', time: '用時', cells: '格', cellsH: '格數', won: '已完成', dead: '踩雷', playing: '進行中', timeout: '逾時', left: '離開',
+    result: '結果', rank: '名次', player: '玩家', status: '狀態', verified: '已由全部 {n} 名玩家聯署', published: '已發佈到網路',
+    again: '再來一局', back: '返回大廳', flagMode: '🚩 插旗模式', new: '新遊戲', best: '最佳', unverified: '本機紀錄，未經驗證',
+    rating: '積分', games: '場次', wins: '勝場', bestT: '最佳用時', trustedOnly: '只統計我信任網路中的玩家', loading: '正在驗證對局紀錄…',
+    lbNote: '每筆紀錄都在本機重新驗證：全部簽章、承諾-揭示雷盤種子、逐步重播每位玩家的操作。已驗證 {ok} 筆 · 拒絕 {bad} 筆。',
+    noLb: '還沒有經過驗證的對局。', histNone: '還沒有對局。', when: '時間', lvl: '難度', place: '名次',
+    relay: '房間功能需要連網分頁：目前分頁是中繼（Dandelion 已在另一個分頁開啟）。', offline: '尚未連線到網路。', err: '錯誤：{e}',
+    hostLeft: '房主關閉了房間。', refused: '拒絕簽章：{why}', joined: '{n} 加入了', leftT: '{n} 離開了',
+    trustText: `沒有伺服器，結果如何可信：
+1. 公平雷盤：每位玩家先提交隨機秘密的雜湊（承諾），全部到齊後再公開秘密（揭示）；雷盤種子是所有秘密的雜湊，任何人（包括房主）都無法挑選雷盤。
+2. 同一起點：中心 3×3 不會有雷，開局時為所有人同時打開。
+3. 可重播：每位玩家的操作（格子 + 時間）都寫入結果，任何人重播都能得到完全相同的結果和用時。
+4. 有見證：玩家即時看到彼此的進度；如果某人聲稱的用時明顯早於其操作實際到達的時間，其他人會拒絕簽章。
+5. 全員聯署：最終結果由所有在場玩家用各自的 Dandelion 身分簽章，作為應用事件發佈，像貼文一樣在網路中傳播。
+6. 排行榜：每個用戶端都在本機重新校驗（簽章、種子、重播、名次），依結果雜湊去重，再計算 Elo 積分；同一對玩家每天最多計 5 局。
+限制：機器人和分身帳號無法用密碼學排除。勾選「只統計我信任網路中的玩家」，只計入你或你信任的人認可過的玩家（論壇的信任網路）。`,
+  },
+};
+let lang = 'en';
+const tr = (k, v) => { const s = (L[lang] || L.en)[k] ?? L.en[k] ?? k; return v ? s.replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '') : s; };
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = (s) => document.querySelector(s);
+const rhex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((x) => x.toString(16).padStart(2, '0')).join('');
+const fmtMs = (ms) => (ms / 1000).toFixed(ms < 100000 ? 2 : 1) + 's';
+const now = () => performance.now();
+let toastT = 0;
+function toast(s) { let el = $('.toast'); if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); } el.textContent = s; clearTimeout(toastT); toastT = setTimeout(() => el.remove(), 2600); }
+
+const S = { me: '', tab: 'battle', lvl: 'b', maxP: 4, names: {}, tiers: {}, room: null, mp: null, sp: null, rooms: [], lb: null, trustedOnly: false, flagMode: false, err: '' };
+const nm = (pk) => (pk === S.me ? tr('you') : S.names[pk] || '#' + pk.slice(0, 6));
+const avc = (pk) => `<span class="av" style="background:hsl(${parseInt(pk.slice(0, 3), 16) % 360} 62% 60%)">${esc((S.names[pk] || pk).slice(0, 1).toUpperCase())}</span>`;
+async function learn(pks) {
+  const miss = pks.filter((p) => !S.names[p] || !(p in S.tiers)); if (!miss.length) return;
+  try { const r = await dapp.users.info([...new Set(miss)]); for (const [pk, x] of Object.entries(r)) { S.names[pk] = x.name; S.tiers[pk] = x.tier || ''; } } catch (e) { /* ignore */ }
+}
+
+/* ---------- rendering ---------- */
+function tabs() {
+  $('#tabs').innerHTML = ['battle', 'solo', 'board', 'hist', 'trust'].map((x) => `<button data-tab="${x}" class="${S.tab === x ? 'on' : ''}">${tr(x)}</button>`).join('');
+}
+const lvlSeg = (cur, act) => `<div class="seg">${Object.keys(MS.PRESETS).map((k) => `<button data-${act}="${k}" class="${cur === k ? 'on' : ''}">${tr(k)}</button>`).join('')}</div>`;
+function render() {
+  tabs();
+  const v = $('#view');
+  if (S.tab === 'battle') v.innerHTML = battleHtml();
+  else if (S.tab === 'solo') v.innerHTML = soloHtml();
+  else if (S.tab === 'board') v.innerHTML = boardTabHtml();
+  else if (S.tab === 'hist') v.innerHTML = histHtml();
+  else v.innerHTML = `<div class="box"><h3>${tr('trust')}</h3><div class="small" style="white-space:pre-wrap;line-height:1.7">${esc(tr('trustText'))}</div></div>`;
+  dapp.ui.title(S.room ? tr('roomOf', { n: nm(S.room.host) }) : tr(S.tab));
+}
+function boardHtml(g, live) {
+  const L0 = g.L, cs = Math.max(18, Math.min(30, Math.floor((Math.min(innerWidth - 300, 900)) / L0.w) - 2));
+  let h = `<div class="board" id="bd" style="grid-template-columns:repeat(${L0.w},var(--cs));--cs:${cs}px">`;
+  const end = g.dead || g.won;
+  for (let i = 0; i < L0.n; i++) {
+    let c = 'c', txt = '';
+    if (g.open[i]) { c = 'o'; if (L0.cnt[i]) { txt = L0.cnt[i]; c += ' n' + L0.cnt[i]; } }
+    else if (end && L0.mine[i]) c = i === g.boom ? 'x m' : 'm';
+    else if (g.flag[i]) c = 'f';
+    h += `<b class="${c}" data-i="${i}"${live ? '' : ' data-ro'}>${txt}</b>`;
+  }
+  return h + '</div>';
+}
+function soloHtml() {
+  const g = S.sp && S.sp.g;
+  const best = S.best && S.best[S.lvl];
+  let h = `<div class="row" style="margin-bottom:12px">${lvlSeg(S.lvl, 'slvl')}<button class="btn pri" data-a="soloNew">${tr('new')}</button><button class="btn ${S.flagMode ? 'pri' : ''}" data-a="flag">${tr('flagMode')}</button><span class="grow"></span>
+    <span class="small muted">${tr('best')}: ${best ? fmtMs(best) : '—'} · ${tr('unverified')}</span></div>`;
+  if (!g) return h;
+  const t = g.won || g.dead ? g.endT : Math.max(0, now() - S.sp.t0);
+  h += `<div class="game">${boardHtml(g, !(g.won || g.dead))}<div class="side"><div class="box"><div class="muted small">${tr('time')}</div><div class="big" id="clock">${fmtMs(t)}</div>
+    <div class="small" style="margin-top:6px">${g.opened}/${g.L.n - g.L.m} ${tr('cells')} ${g.won ? `<span class="tag ok">${tr('won')}</span>` : g.dead ? `<span class="tag bad">${tr('dead')}</span>` : ''}</div></div></div></div>`;
+  return h;
+}
+function battleHtml() {
+  if (S.err) return `<div class="box">${esc(S.err)}</div>`;
+  const r = S.room, mp = S.mp;
+  if (!r) {
+    return `<div class="box"><h3>${tr('create')}</h3><div class="row">${lvlSeg(S.lvl, 'lvl')}<span class="small muted">${tr('maxP')}</span>
+        <select id="maxP">${[2, 3, 4].map((n) => `<option ${S.maxP === n ? 'selected' : ''}>${n}</option>`).join('')}</select><button class="btn pri" data-a="create">${tr('create')}</button></div></div>
+      <div class="box"><h3>${tr('rooms')}</h3>${S.rooms.length ? S.rooms.map((x) => `<div class="room">${avc(x.pk)}<div class="grow"><b>${esc(x.name || tr('roomOf', { n: x.hostName }))}</b><div class="small muted">${tr((x.meta && x.meta.lvl) || 'b')} · ${x.n}/${x.max} ${tr('players')}</div></div><button class="btn sm pri" data-join="${esc(x.room)}" data-host="${esc(x.host)}">${tr('join')}</button></div>`).join('') : `<div class="small muted">${tr('noRooms')}</div>`}</div>
+      <div class="box"><h3>${tr('joinCode')}</h3><div class="row"><input id="code" class="grow" placeholder="${tr('code')}"><button class="btn" data-a="joinCode">${tr('join')}</button></div></div>`;
+  }
+  if (mp && ['count', 'play', 'end', 'sign', 'done'].includes(mp.phase)) return gameHtml();
+  const members = r.members, isHost = r.host === S.me, inGame = mp && mp.phase !== 'done' && mp.phase !== 'abort';
+  return `<div class="box"><div class="row"><h3 class="grow" style="margin:0">${esc(tr('roomOf', { n: nm(r.host) }))}</h3>${isHost ? lvlSeg(r.lvl, 'rlvl') : `<span class="tag">${tr(r.lvl)}</span>`}</div>
+      ${members.map((p) => `<div class="room">${avc(p)}<div class="grow">${esc(nm(p))} ${p === r.host ? `<span class="tag ac">${tr('host')}</span>` : ''}</div></div>`).join('')}
+      ${mp && (mp.phase === 'commit' || mp.phase === 'reveal') ? `<div class="small" style="margin-top:8px">⏳ ${tr('phase_' + mp.phase)}</div>` : ''}
+      ${r.busy && !mp ? `<div class="small muted" style="margin-top:8px">${tr('inProgress')}</div>` : ''}
+      <div class="row" style="margin-top:12px">${isHost ? `<button class="btn pri" data-a="start" ${members.length < 2 || inGame ? 'disabled' : ''}>${tr('start')}</button>${members.length < 2 ? `<span class="small muted">${tr('needTwo')}</span>` : ''}` : `<span class="small muted">${tr('waitHost')}</span>`}
+        <span class="grow"></span><button class="btn" data-a="leave">${tr('leave')}</button></div></div>
+    ${isHost && r.code ? `<div class="box"><div class="small muted">${tr('invite')}</div><div class="row" style="margin-top:6px"><span class="mono grow">${esc(r.code)}</span><button class="btn sm" data-a="copyCode">${tr('copy')}</button></div></div>` : ''}`;
+}
+function statusOf(pk) {
+  const mp = S.mp, p = mp.prog[pk] || {};
+  if (mp.gone.has(pk)) return `<span class="tag">${tr('left')}</span>`;
+  return p.st === 'won' ? `<span class="tag ok">${tr('won')} ${p.ms ? fmtMs(p.ms) : ''}</span>` : p.st === 'dead' ? `<span class="tag bad">${tr('dead')}</span>` : p.st === 'timeout' ? `<span class="tag">${tr('timeout')}</span>` : `<span class="tag ac">${tr('playing')}</span>`;
+}
+function gameHtml() {
+  const mp = S.mp, g = mp.g, P = MS.PRESETS[mp.lvl], safe = P.w * P.h - P.m;
+  if (mp.phase === 'count') return `<div class="count" id="count">${Math.max(1, Math.ceil((mp.t0 - now()) / 1000))}</div>`;
+  if (mp.phase === 'done' || mp.phase === 'sign') return resultHtml();
+  const t = g.won || g.dead || mp.myFin ? g.endT || g.last : Math.max(0, now() - mp.t0);
+  return `<div class="row" style="margin-bottom:10px"><span class="tag">${tr(mp.lvl)}</span><button class="btn sm ${S.flagMode ? 'pri' : ''}" data-a="flag">${tr('flagMode')}</button></div>
+    <div class="game">${boardHtml(g, !(g.won || g.dead || mp.myFin))}<div class="side"><div class="box"><div class="muted small">${tr('time')}</div><div class="big" id="clock">${fmtMs(t)}</div></div>
+    <div class="box">${mp.players.map((pk) => { const p = pk === S.me ? { cells: g.opened } : mp.prog[pk] || {}; return `<div class="pl"><div class="row">${avc(pk)}<span class="grow">${esc(nm(pk))}</span>${statusOf(pk)}</div><div class="bar"><i style="width:${Math.round(100 * Math.min(1, (p.cells || 0) / safe))}%"></i></div></div>`; }).join('')}</div></div></div>`;
+}
+function resultHtml() {
+  const mp = S.mp, s = mp.final || mp.stmt, isHost = S.room && S.room.host === S.me;
+  let h = `<div class="box"><h3>${tr('result')} · ${tr(mp.lvl)}</h3>`;
+  if (!s) h += `<div class="small">⏳ ${tr('phase_sign')}</div>`;
+  else {
+    h += `<table><tr><th>${tr('rank')}</th><th>${tr('player')}</th><th>${tr('status')}</th><th>${tr('time')}</th><th>${tr('cellsH')}</th></tr>`
+      + s.rank.map((pk, i) => { const r = s.res[pk]; return `<tr><td>${i + 1}</td><td>${avc(pk)} ${esc(nm(pk))}</td><td>${r.ok ? `<span class="tag ok">${tr('won')}</span>` : `<span class="tag bad">${tr('dead')}</span>`}</td><td class="num">${fmtMs(r.ms)}</td><td class="num">${r.cells}</td></tr>`; }).join('')
+      + s.players.filter((p) => !s.res[p]).map((pk) => `<tr><td>—</td><td>${avc(pk)} ${esc(nm(pk))}</td><td><span class="tag">${tr('left')}</span></td><td></td><td></td></tr>`).join('') + '</table>';
+    h += `<div class="small" style="margin-top:8px">${mp.final ? `✅ ${tr('verified', { n: s.rank.length })}${mp.published ? ' · 📣 ' + tr('published') : ''}` : '⏳ ' + tr('phase_sign')}</div>`;
+    if (mp.refused) h += `<div class="small tag bad" style="margin-top:6px">${esc(tr('refused', { why: mp.refused }))}</div>`;
+    h += `<details><summary class="small">statement</summary><div class="mono">${esc(MS.hash(s))}</div></details>`;
+  }
+  return h + `<div class="row" style="margin-top:12px">${isHost && mp.phase === 'done' ? `<button class="btn pri" data-a="start">${tr('again')}</button>` : ''}<button class="btn" data-a="toRoom">${tr('back')}</button></div></div>`;
+}
+function boardTabHtml() {
+  const lb = S.lb;
+  let h = `<div class="row" style="margin-bottom:10px"><label class="row small"><input type="checkbox" id="trustOnly" ${S.trustedOnly ? 'checked' : ''} style="height:auto"> ${tr('trustedOnly')}</label><span class="grow"></span><button class="btn sm" data-a="lbReload">⟳</button></div>`;
+  if (!lb) return h + `<div class="box small">⏳ ${tr('loading')}</div>`;
+  const ok = S.trustedOnly ? lb.ok.filter((m) => m.s.rank.every((p) => p === S.me || ['me', 'trusted', 'known'].includes(S.tiers[p]))) : lb.ok;
+  const rows = MS.ratings(ok);
+  h += `<div class="small muted" style="margin-bottom:8px">${tr('lbNote', { ok: lb.ok.length, bad: lb.bad })}</div>`;
+  if (!rows.length) return h + `<div class="box small">${tr('noLb')}</div>`;
+  h += `<div class="box"><table><tr><th>#</th><th>${tr('player')}</th><th>${tr('rating')}</th><th>${tr('games')}</th><th>${tr('wins')}</th>${Object.keys(MS.PRESETS).map((k) => `<th>${tr('bestT')} ${k.toUpperCase()}</th>`).join('')}</tr>`
+    + rows.slice(0, 100).map((x, i) => `<tr><td>${i + 1}</td><td>${avc(x.pk)} ${esc(nm(x.pk))}${S.tiers[x.pk] === 'new' ? ' <span class="tag">new</span>' : ''}</td><td class="num"><b>${x.r}</b></td><td class="num">${x.n}</td><td class="num">${x.w}</td>${Object.keys(MS.PRESETS).map((k) => `<td class="num">${x.best[k] ? fmtMs(x.best[k]) : '—'}</td>`).join('')}</tr>`).join('') + '</table></div>';
+  return h;
+}
+function histHtml() {
+  const hs = S.hist || [];
+  if (!hs.length) return `<div class="box small">${tr('histNone')}</div>`;
+  return `<div class="box"><table><tr><th>${tr('when')}</th><th>${tr('lvl')}</th><th>${tr('place')}</th><th>${tr('time')}</th><th>${tr('status')}</th></tr>${hs.map((x) => `<tr><td>${new Date(x.t).toLocaleString(lang)}</td><td>${tr(x.lvl)}</td><td>${x.place}/${x.n}</td><td class="num">${fmtMs(x.ms)}</td><td>${x.ok ? `<span class="tag ok">${tr('won')}</span>` : `<span class="tag bad">${tr('dead')}</span>`}${x.pub ? ' 📣' : ''}</td></tr>`).join('')}</table></div>`;
+}
+
+/* ---------- clock (only runs while a board is live) ---------- */
+let clockT = 0;
+function clock() {
+  clearInterval(clockT); clockT = 0;
+  const live = (S.tab === 'solo' && S.sp && !S.sp.g.won && !S.sp.g.dead) || (S.tab === 'battle' && S.mp && (S.mp.phase === 'count' || (S.mp.phase === 'play' && !S.mp.myFin)));
+  if (!live) return;
+  clockT = setInterval(() => {
+    if (S.mp && S.mp.phase === 'count') { if (now() >= S.mp.t0) { S.mp.phase = 'play'; render(); clock(); } else { const c = $('#count'); if (c) c.textContent = Math.ceil((S.mp.t0 - now()) / 1000); } return; }
+    const el = $('#clock'); if (!el) return;
+    const t0 = S.tab === 'solo' ? S.sp.t0 : S.mp.t0;
+    el.textContent = fmtMs(Math.max(0, now() - t0));
+    if (S.mp && S.mp.phase === 'play' && now() - S.mp.t0 > MS.PRESETS[S.mp.lvl].cap) finishMine('timeout');
+  }, 100);
+}
+
+/* ---------- board input ---------- */
+function act(i, flag) {
+  const solo = S.tab === 'solo', st = solo ? S.sp : S.mp; if (!st || !st.g) return;
+  const g = st.g; if (g.won || g.dead || (!solo && (st.phase !== 'play' || st.myFin))) return;
+  const t = now() - st.t0;
+  let changed = false;
+  if (flag) { if (!g.open[i]) { g.flag[i] ^= 1; changed = true; } }
+  else if (g.open[i]) changed = MS.chord(g, i, t);
+  else changed = MS.reveal(g, i, t);
+  if (!changed) return;
+  if (solo) { if (g.won) saveBest(S.lvl, g.endT); }
+  else { sendProg(); if (g.won || g.dead) finishMine(g.won ? 'won' : 'dead'); }
+  render(); clock();
+}
+let press = null;
+document.addEventListener('pointerdown', (e) => { const b = e.target.closest('#bd b'); if (!b || b.dataset.ro !== undefined) return; press = { i: +b.dataset.i, t: setTimeout(() => { press.long = true; act(+b.dataset.i, true); }, 380) }; });
+document.addEventListener('pointerup', (e) => {
+  if (!press) return; clearTimeout(press.t);
+  const b = e.target.closest('#bd b'), p = press; press = null;
+  if (!b || p.long || +b.dataset.i !== p.i || e.button === 2) return;
+  act(p.i, S.flagMode);
+});
+document.addEventListener('contextmenu', (e) => { const b = e.target.closest('#bd b'); if (!b) return; e.preventDefault(); if (press) { clearTimeout(press.t); press = null; } if (b.dataset.ro === undefined) act(+b.dataset.i, true); });
+
+/* ---------- single player ---------- */
+async function saveBest(lvl, ms) {
+  S.best = S.best || {};
+  if (!S.best[lvl] || ms < S.best[lvl]) { S.best[lvl] = ms; await dapp.storage.set('best', S.best).catch(() => {}); }
+}
+function soloNew() { const P = MS.PRESETS[S.lvl]; S.sp = { g: MS.newGame(rhex(32), P.w, P.h, P.m), t0: now() }; render(); clock(); }
+
+/* ---------- rooms ---------- */
+let roomsT = 0;
+async function refreshRooms() {
+  if (S.room || S.tab !== 'battle') return;
+  try { S.rooms = await dapp.rooms.list(); S.err = ''; await learn(S.rooms.map((x) => x.pk)); }
+  catch (e) { S.err = e.message === 'relayTab' ? tr('relay') : e.message === 'offline' ? tr('offline') : tr('err', { e: e.message }); }
+  if (S.tab === 'battle' && !S.room) render();
+}
+function pollRooms() { clearInterval(roomsT); roomsT = setInterval(refreshRooms, 5000); refreshRooms(); }
+async function createRoom() {
+  try {
+    const name = tr('roomOf', { n: S.names[S.me] || '#' + S.me.slice(0, 6) });
+    const r = await dapp.rooms.create({ name, max: S.maxP, meta: { lvl: S.lvl, v: 1 } });
+    S.room = { id: r.room, host: S.me, members: [S.me], lvl: S.lvl, code: r.room + '@' + r.addr };
+    S.mp = null; render();
+  } catch (e) { toast(e.message === 'relayTab' ? tr('relay') : tr('err', { e: e.message })); }
+}
+async function joinRoom(room, host) {
+  try {
+    const r = await dapp.rooms.join(room, host);
+    S.room = { id: r.room, host: r.host, members: r.members, lvl: (r.meta && r.meta.lvl) || 'b' };
+    S.mp = null; await learn(r.members); render();
+  } catch (e) { toast(tr('err', { e: e.message })); }
+}
+async function leaveRoom() { const r = S.room; S.room = null; S.mp = null; if (r) await dapp.rooms.leave(r.id).catch(() => {}); render(); clock(); refreshRooms(); }
+/* broadcast through the host (the platform relays guest messages to everyone) and handle locally */
+function send(d) { if (!S.room) return; dapp.rooms.send(S.room.id, d).catch(() => {}); onMsg(S.me, d); }
+function hostState() { if (S.room && S.room.host === S.me) dapp.rooms.send(S.room.id, { t: 'state', lvl: S.room.lvl, members: S.room.members, busy: !!(S.mp && !['done', 'abort'].includes(S.mp.phase)) }).catch(() => {}); }
+
+dapp.on('room', async (ev) => {
+  const r = S.room; if (!r || ev.room !== r.id) return;
+  if (ev.type === 'closed') { S.room = null; S.mp = null; toast(tr('hostLeft')); render(); clock(); pollRooms(); return; }
+  if (ev.type === 'join' || ev.type === 'leave' || ev.type === 'peers') {
+    r.members = ev.members; await learn(ev.members);
+    if (ev.type === 'join') { toast(tr('joined', { n: nm(ev.pk) })); hostState(); }
+    if (ev.type === 'leave') { toast(tr('leftT', { n: nm(ev.pk) })); if (S.mp) playerGone(ev.pk); }
+    if (ev.type === 'peers' && S.mp) for (const p of S.mp.players) if (!ev.members.includes(p)) playerGone(p);
+    render(); return;
+  }
+  if (ev.type === 'msg' && ev.d && typeof ev.d === 'object') onMsg(ev.from, ev.d);
+});
+
+/* ---------- match protocol (§17.10): go → commit → commits → reveal → start → prog/fin → stmt → sig → final ---------- */
+const HOST = () => S.room && S.room.host === S.me;
+const timers = new Set();
+const later = (f, ms) => { const id = setTimeout(() => { timers.delete(id); f(); }, ms); timers.add(id); return id; };
+function startMatch() {
+  if (!HOST() || S.room.members.length < 2) return;
+  for (const id of timers) clearTimeout(id); timers.clear();
+  send({ t: 'go', gid: rhex(8), lvl: S.room.lvl, players: [...S.room.members].sort() });
+}
+function playerGone(pk) {
+  const mp = S.mp; if (!mp || !mp.players.includes(pk) || mp.gone.has(pk)) return;
+  mp.gone.add(pk);
+  if (!HOST()) return;
+  if (mp.phase === 'commit' || mp.phase === 'reveal') { send({ t: 'abort', gid: mp.gid }); return; }
+  if (mp.phase === 'play') maybeEnd();
+  if (mp.phase === 'sign') maybeFinal();
+}
+async function onMsg(from, d) {
+  const mp = S.mp, host = S.room && S.room.host;
+  switch (d.t) {
+    case 'state': if (from === host && S.room) { S.room.lvl = d.lvl; S.room.busy = !!d.busy; if (Array.isArray(d.members)) { S.room.members = d.members; await learn(d.members); } if (!S.mp || S.mp.phase === 'done') render(); } return;
+    case 'go': {
+      if (from !== host || !Array.isArray(d.players) || !MS.PRESETS[d.lvl]) return;
+      if (!d.players.includes(S.me)) { S.room.busy = true; render(); return; }
+      const r = rhex(32);
+      S.mp = { gid: d.gid, lvl: d.lvl, players: d.players, phase: 'commit', myR: r, commits: {}, reveals: {}, prog: {}, fins: {}, sigs: {}, gone: new Set(), stmt: null, final: null };
+      S.room.lvl = d.lvl;
+      send({ t: 'commit', gid: d.gid, c: MS.hash({ r }) });
+      if (HOST()) later(() => { if (S.mp && S.mp.gid === d.gid && S.mp.phase === 'commit') send({ t: 'abort', gid: d.gid }); }, 12000);
+      render(); return;
+    }
+    case 'commit':
+      if (!mp || d.gid !== mp.gid || mp.phase !== 'commit' || !mp.players.includes(from) || typeof d.c !== 'string') return;
+      mp.commits[from] = d.c;
+      if (HOST() && mp.players.every((p) => mp.commits[p])) send({ t: 'commits', gid: mp.gid, commits: mp.commits });
+      return;
+    case 'commits':
+      if (!mp || d.gid !== mp.gid || from !== host || mp.phase !== 'commit') return;
+      if (!d.commits || d.commits[S.me] !== MS.hash({ r: mp.myR }) || !mp.players.every((p) => typeof d.commits[p] === 'string')) { mp.phase = 'abort'; render(); return; }
+      mp.commits = d.commits; mp.phase = 'reveal';
+      send({ t: 'reveal', gid: mp.gid, r: mp.myR });
+      if (HOST()) later(() => { if (S.mp && S.mp.gid === d.gid && S.mp.phase === 'reveal') send({ t: 'abort', gid: d.gid }); }, 12000);
+      render(); return;
+    case 'reveal':
+      if (!mp || d.gid !== mp.gid || mp.phase !== 'reveal' || !mp.players.includes(from) || MS.hash({ r: d.r }) !== mp.commits[from]) return;
+      mp.reveals[from] = d.r;
+      if (HOST() && mp.players.every((p) => mp.reveals[p])) send({ t: 'start', gid: mp.gid, reveals: mp.reveals, t0: Date.now() });
+      return;
+    case 'start': {
+      if (!mp || d.gid !== mp.gid || from !== host || mp.phase !== 'reveal' || !d.reveals) return;
+      for (const p of mp.players) if (MS.hash({ r: d.reveals[p] }) !== mp.commits[p]) { mp.phase = 'abort'; render(); return; }
+      if (d.reveals[S.me] !== mp.myR) { mp.phase = 'abort'; render(); return; }
+      mp.reveals = d.reveals; mp.t0w = Number.isSafeInteger(d.t0) ? d.t0 : Date.now();
+      const P = MS.PRESETS[mp.lvl];
+      mp.seed = MS.seedOf(mp.gid, mp.reveals); mp.g = MS.newGame(mp.seed, P.w, P.h, P.m);
+      mp.t0 = now() + 3000; mp.phase = 'count';
+      if (HOST()) later(() => { if (S.mp === mp && mp.phase === 'play') send({ t: 'end', gid: mp.gid }); }, 3000 + P.cap + 1000);
+      render(); clock(); return;
+    }
+    case 'prog':
+      if (!mp || d.gid !== mp.gid || from === S.me) return;
+      mp.prog[from] = { cells: +d.cells || 0, st: String(d.st || 'play'), ms: +d.ms || 0 };
+      if (mp.phase === 'play') render();
+      return;
+    case 'fin':
+      if (!mp || d.gid !== mp.gid || !mp.players.includes(from) || mp.fins[from]) return;
+      mp.fins[from] = { mv: d.mv, at: now() - mp.t0 };
+      if (from !== S.me) mp.prog[from] = Object.assign(mp.prog[from] || {}, { st: d.st });
+      if (HOST()) maybeEnd();
+      if (mp.phase === 'play') render();
+      return;
+    case 'end': if (mp && d.gid === mp.gid && from === host && !mp.myFin) finishMine('timeout'); return;
+    case 'stmt': if (mp && from === host && d.stmt && d.stmt.id === mp.gid) { mp.stmt = d.stmt; mp.phase = 'sign'; render(); signStmt(d.stmt); } return;
+    case 'sig':
+      if (!mp || !HOST() || d.gid !== mp.gid || !mp.stmt || d.h !== MS.hash(mp.stmt) || !mp.stmt.res[from]) return;
+      dapp.attest.verify([{ pk: from, sig: d.sig, stmt: mp.stmt }]).then(([ok]) => { if (ok) { mp.sigs[from] = d.sig; maybeFinal(); } });
+      return;
+    case 'final': if (mp && from === host && d.stmt && d.stmt.id === mp.gid) acceptFinal(d.stmt, d.sigs); return;
+    case 'abort': if (mp && d.gid === mp.gid && from === host) { S.mp = null; render(); clock(); } return;
+    default:
+  }
+}
+let progT = 0;
+function sendProg() {
+  if (progT) return;
+  progT = setTimeout(() => { progT = 0; const mp = S.mp; if (!mp || !mp.g) return; const g = mp.g; send({ t: 'prog', gid: mp.gid, cells: g.opened, st: g.won ? 'won' : g.dead ? 'dead' : 'play', ms: g.endT }); }, 300);
+}
+function finishMine(st) {
+  const mp = S.mp; if (!mp || mp.myFin) return;
+  mp.myFin = st; clearTimeout(progT); progT = 0;
+  const g = mp.g;
+  send({ t: 'prog', gid: mp.gid, cells: g.opened, st, ms: g.endT || g.last });
+  send({ t: 'fin', gid: mp.gid, mv: g.moves, st });
+  render(); clock();
+}
+function maybeEnd() {
+  const mp = S.mp; if (!mp || mp.phase !== 'play' || !HOST()) return;
+  const live = mp.players.filter((p) => !mp.gone.has(p));
+  if (!live.every((p) => mp.fins[p])) return;
+  mp.phase = 'sign';
+  later(() => buildStmt(), 600);
+}
+function buildStmt(exclude) {
+  const mp = S.mp; if (!mp || !HOST()) return;
+  const P = MS.PRESETS[mp.lvl], res = {};
+  for (const p of mp.players) {
+    const f = mp.fins[p]; if (!f || mp.gone.has(p) || (exclude && exclude.has(p))) continue;
+    const x = MS.replay(mp.seed, P.w, P.h, P.m, f.mv); if (!x || !x.plausible) continue;
+    res[p] = { ok: x.ok, ms: x.ms, cells: x.cells, mv: f.mv };
+  }
+  const stmt = { g: 'minesweeper', v: 1, id: mp.gid, lvl: mp.lvl, w: P.w, h: P.h, m: P.m, t0: mp.t0w, players: mp.players, commits: mp.commits, reveals: mp.reveals, res, rank: MS.rankOf(res) };
+  mp.sigs = {}; mp.retried = !!exclude;
+  send({ t: 'stmt', gid: mp.gid, stmt });
+  later(() => { if (S.mp === mp && !mp.final) { const miss = new Set(Object.keys(res).filter((p) => !mp.sigs[p])); if (miss.size && !mp.retried) buildStmt(miss); else if (Object.keys(mp.sigs).length) maybeFinal(true); } }, 15000);
+}
+async function signStmt(s) {
+  const mp = S.mp; if (!mp || !s.res[S.me]) return;
+  const bad = MS.checkStmt(s);
+  let why = bad;
+  if (!why && MS.canon(s.res[S.me].mv) !== MS.canon(mp.g.moves)) why = 'my moves differ';
+  if (!why && (MS.canon(s.commits) !== MS.canon(mp.commits) || MS.canon(s.reveals) !== MS.canon(mp.reveals))) why = 'seed differs';
+  if (!why) for (const [p, r] of Object.entries(s.res)) { const f = mp.fins[p]; if (p !== S.me && f && f.at - r.ms > 10000) why = 'late moves from ' + nm(p); }
+  if (why) { mp.refused = why; render(); return; }
+  try { const { sig } = await dapp.attest.sign(s); dapp.rooms.send(S.room.id, { t: 'sig', gid: mp.gid, h: MS.hash(s), sig }).catch(() => {}); if (HOST()) onMsg(S.me, { t: 'sig', gid: mp.gid, h: MS.hash(s), sig }); }
+  catch (e) { mp.refused = e.message; render(); }
+}
+function maybeFinal(force) {
+  const mp = S.mp; if (!mp || !mp.stmt || mp.final || !HOST()) return;
+  const need = Object.keys(mp.stmt.res);
+  if (!force && !need.every((p) => mp.sigs[p])) return;
+  if (!need.every((p) => mp.sigs[p])) return;
+  send({ t: 'final', gid: mp.gid, stmt: mp.stmt, sigs: mp.sigs });
+}
+async function acceptFinal(stmt, sigs) {
+  const mp = S.mp; if (!mp || mp.final) return;
+  if (MS.checkStmt(stmt) || !sigs || typeof sigs !== 'object') return;
+  const pks = Object.keys(stmt.res);
+  const oks = await dapp.attest.verify(pks.map((pk) => ({ pk, sig: sigs[pk], stmt })));
+  if (!oks.every(Boolean)) return;
+  mp.final = stmt; mp.phase = 'done';
+  if (stmt.res[S.me]) {
+    try { await dapp.events.publish('match', { stmt, sigs }); mp.published = true; } catch (e) { toast(tr('err', { e: e.message })); }
+    const place = stmt.rank.indexOf(S.me) + 1, r = stmt.res[S.me];
+    S.hist = [{ t: Date.now(), lvl: stmt.lvl, place, n: stmt.rank.length, ms: r.ms, ok: r.ok, pub: !!mp.published, h: MS.hash(stmt) }, ...(S.hist || [])].slice(0, 100);
+    dapp.storage.set('hist', S.hist).catch(() => {});
+  }
+  S.lb = null;
+  render(); clock();
+}
+
+/* ---------- leaderboard ---------- */
+const verified = new Map();
+async function loadBoard() {
+  let evs = [];
+  try { evs = await dapp.events.query({ type: 'match', limit: 1000 }); } catch (e) { S.lb = { ok: [], bad: 0 }; render(); return; }
+  const uniq = new Map();
+  for (const e of evs) { const d = e.d; if (!d || !d.stmt || !d.sigs) continue; let h; try { h = MS.hash(d.stmt); } catch (x) { continue; } if (!uniq.has(h)) uniq.set(h, d); }
+  const pend = [], ok = [];
+  let bad = 0;
+  for (const [h, d] of uniq) {
+    if (verified.has(h)) { const v = verified.get(h); if (v) ok.push({ s: d.stmt, h }); else bad++; continue; }
+    if (MS.checkStmt(d.stmt) || Object.keys(d.stmt.res).some((p) => typeof d.sigs[p] !== 'string')) { verified.set(h, false); bad++; continue; }
+    pend.push([h, d]);
+  }
+  for (let i = 0; i < pend.length; i += 100) {
+    const chunk = pend.slice(i, i + 100), items = [], idx = [];
+    for (const [h, d] of chunk) for (const pk of Object.keys(d.stmt.res)) { items.push({ pk, sig: d.sigs[pk], stmt: d.stmt }); idx.push(h); }
+    const res = await dapp.attest.verify(items).catch(() => items.map(() => false));
+    const fail = new Set(idx.filter((h, k) => !res[k]));
+    for (const [h, d] of chunk) { const v = !fail.has(h); verified.set(h, v); if (v) ok.push({ s: d.stmt, h }); else bad++; }
+  }
+  await learn([...new Set(ok.flatMap((m) => m.s.rank))]);
+  S.lb = { ok, bad };
+  if (S.tab === 'board') render();
+}
+let evT = 0;
+dapp.on('events', () => { if (S.tab === 'board') { clearTimeout(evT); evT = setTimeout(loadBoard, 1500); } else S.lb = null; });
+dapp.on('rooms', () => { if (S.tab === 'battle' && !S.room) refreshRooms(); });
+
+/* ---------- controls ---------- */
+document.addEventListener('click', (e) => {
+  const tb = e.target.closest('[data-tab]');
+  if (tb) { S.tab = tb.dataset.tab; dapp.ui.route(S.tab).catch(() => {}); if (S.tab === 'solo' && !S.sp) { soloNew(); return; } render(); clock(); if (S.tab === 'board' && !S.lb) loadBoard(); if (S.tab === 'battle') pollRooms(); else clearInterval(roomsT); return; }
+  const lv = e.target.closest('[data-lvl],[data-slvl],[data-rlvl]');
+  if (lv) {
+    if (lv.dataset.rlvl) { S.room.lvl = lv.dataset.rlvl; hostState(); }
+    else S.lvl = lv.dataset.lvl || lv.dataset.slvl;
+    if (lv.dataset.slvl) soloNew(); else render();
+    return;
+  }
+  const j = e.target.closest('[data-join]'); if (j) { joinRoom(j.dataset.join, j.dataset.host); return; }
+  const a = e.target.closest('[data-a]'); if (!a) return;
+  switch (a.dataset.a) {
+    case 'create': S.maxP = +($('#maxP') || {}).value || 4; createRoom(); break;
+    case 'joinCode': { const m = /^([0-9a-f]{16})@(\S+)$/.exec((($('#code') || {}).value || '').trim()); if (m) joinRoom(m[1], m[2]); else toast(tr('err', { e: 'code' })); break; }
+    case 'copyCode': navigator.clipboard.writeText(S.room.code).then(() => toast(tr('copied')), () => toast(S.room.code)); break;
+    case 'leave': leaveRoom(); break;
+    case 'start': startMatch(); break;
+    case 'toRoom': S.mp = null; render(); clock(); break;
+    case 'soloNew': soloNew(); break;
+    case 'flag': S.flagMode = !S.flagMode; render(); break;
+    case 'lbReload': S.lb = null; verified.clear(); render(); loadBoard(); break;
+    default:
+  }
+});
+document.addEventListener('change', (e) => { if (e.target.id === 'trustOnly') { S.trustedOnly = e.target.checked; render(); } });
+addEventListener('resize', () => { if ($('#bd')) render(); });
+
+dapp.ready().then(async (info) => {
+  lang = L[info.locale] ? info.locale : info.locale.startsWith('zh') ? 'zh-CN' : 'en';
+  const p = (info.path || '').split('/')[0]; if (['battle', 'solo', 'board', 'hist', 'trust'].includes(p)) S.tab = p;
+  try { const me = await dapp.identity.me(); S.me = me.pk; S.names[me.pk] = me.name; } catch (e) { S.err = tr('err', { e: e.message }); }
+  S.best = (await dapp.storage.get('best').catch(() => null)) || {};
+  S.hist = (await dapp.storage.get('hist').catch(() => null)) || [];
+  render();
+  if (S.tab === 'battle') pollRooms();
+  if (S.tab === 'board') loadBoard();
+  if (S.tab === 'solo') soloNew();
+});
+</script>
+</body>
+</html>

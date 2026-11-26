@@ -21,7 +21,9 @@ function applyLang() {
 function applyTheme() {
   const th = App.settings.theme === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : App.settings.theme;
   document.documentElement.dataset.theme = th;
+  if (typeof Apps !== 'undefined') Apps.themeChanged();
 }
+const boardIcon = (b) => (b === LOBBY ? '🏠' : b === APPS_BOARD ? '🧩' : App.priv[b] ? '🔒' : '#');
 const saveSettings = () => kvSet('settings', App.settings);
 
 /* ---------- formatting ---------- */
@@ -154,6 +156,7 @@ async function compressImage(file) {
 }
 async function prepareAttachment(file, b) {
   let bytes = null, mime = file.type || 'application/octet-stream', name = str(file.name, 120) || 'file', iw = 0, ih = 0;
+  if (/\.dapp$/i.test(name)) mime = APP_MIME;
   const image = /^image\//.test(mime) && !/svg/.test(mime);
   if (image && !(mime === 'image/gif' && file.size <= C.GIF_RAW_MAX)) {
     try {
@@ -186,7 +189,7 @@ function attHtml(rec) {
   const imgs = all.filter((a) => isImgMime(a.m)), files = all.filter((a) => !isImgMime(a.m));
   let h = '';
   if (imgs.length) h += `<div class="gal ${imgs.length === 1 ? 'one' : ''}">${imgs.map((a) => imgBox(a, rec)).join('')}</div>`;
-  if (files.length) h += `<div class="files">${files.map((a) => `<div class="file"><div class="fi">${fileIcon(a.m)}</div><div class="grow" style="min-width:0"><div class="ell">${esc(safeName(a.n))}</div><div class="small muted">${fmtSize(a.s)} · ${esc(str(a.m, 60))}</div><div class="prog hidden"><i></i></div></div><button class="btn sm" data-act="dl" data-h="${a.h}" data-e="${rec.id}">⬇ ${t('download')}</button></div>`).join('')}</div>`;
+  if (files.length) h += `<div class="files">${files.map((a) => (isAppAtt(a) ? UI.dappCard(a, rec, Apps.meta.get(a.h) || null, false) : `<div class="file"><div class="fi">${isPlatformAtt(a) ? '✿' : fileIcon(a.m)}</div><div class="grow" style="min-width:0"><div class="ell">${esc(safeName(a.n))}</div><div class="small muted">${fmtSize(a.s)} · ${esc(str(a.m, 60))}${isPlatformAtt(a) ? ` · <span class="tag ac" title="${esc(t('platformPkgTip'))}">✿ ${t('platformPkg')}</span>` : ''}</div><div class="prog hidden"><i></i></div></div><button class="btn sm" data-act="dl" data-h="${a.h}" data-e="${rec.id}">⬇ ${t('download')}</button></div>`)).join('')}</div>`;
   return h;
 }
 function actsHtml(r, isRoot) {
@@ -230,18 +233,24 @@ const UI = {
   renderShell() {
     $('#app').innerHTML = `
       <aside id="side">
-        <div class="brand"><div class="logo">✿</div><div><b>Dandelion BBS</b><span>${t('tagline')}</span></div></div>
+        <div class="brand"><div class="logo">✿</div><div><b>Dandelion</b><span>${t('tagline')}</span></div></div>
         <button class="pill" id="netPill" data-act="settings" data-tab="network"></button>
         <nav id="nav" class="scroll"></nav>
         <div class="side-foot"><button class="me" id="meBtn" data-act="settings" data-tab="profile"></button><button class="ibtn" data-act="settings" data-tab="network" title="${t('settings')}">⚙</button></div>
       </aside>
       <section id="listPane"><header class="bar" id="listBar"></header><div id="listTools"></div><div id="threadList" class="scroll"></div></section>
-      <section id="detailPane"><header class="bar" id="detailBar"></header><div id="detailBody" class="scroll"></div><div id="composerWrap"></div></section>`;
+      <section id="detailPane"><header class="bar" id="detailBar"></header><div id="detailBody" class="scroll"></div><div id="composerWrap"></div></section>
+      <section id="appPane"><header class="bar" id="appBar"></header><div id="appBody"></div></section>`;
     this.viewKey = null; this.compFor = null;
+    if (typeof Apps !== 'undefined') Apps.unmount();
   },
   /* background tabs don't render at all; they catch up once on visibilitychange */
   schedule() { if (this._s || document.hidden) return; this._s = setTimeout(() => { this._s = 0; this.renderAll(); }, Store.ev.size > 50000 ? 400 : 120); },
-  renderAll() { this.renderSide(); this.renderList(); this.renderDetail(); this.renderComposer(); this.renderPill(); },
+  renderAll() {
+    if (this.v.mode === 'app') { this.renderSide(); this.renderAppPane(); this.renderPill(); return; }
+    if (Apps.inst) Apps.unmount();
+    this.renderSide(); this.renderList(); this.renderDetail(); this.renderComposer(); this.renderPill();
+  },
   netChanged() {
     if (this._n || document.hidden) return;
     this._n = setTimeout(() => { this._n = 0; this.renderPill(); const d = $('#netDyn'); if (d && !d.contains(document.activeElement)) setHTML(d, netDynHtml()); }, 700);
@@ -252,9 +261,15 @@ const UI = {
     else if ((m = /^#\/b\/([0-9a-f]{64})/.exec(h))) this.v = { mode: 'board', b: m[1], t: null };
     else if (h === '#/discover') this.v = { mode: 'discover', b: null, t: null };
     else if (h === '#/notif') { this.v = { mode: 'notif', b: null, t: null }; App.notifSeen = Date.now(); saveApp('notifSeen'); Store.ver++; }
-    else if (h.startsWith('#join=')) { const code = h.slice(6); history.replaceState(null, '', location.pathname + location.search + '#/b/' + LOBBY); this.v = { mode: 'board', b: LOBBY, t: null }; setTimeout(() => this.joinDialog(code), 50); }
+    else if ((m = /^#\/apps(?:\/([a-z0-9.-]+))?$/.exec(h))) this.v = { mode: 'apps', sel: m[1] && APP_KEY.test(m[1]) ? m[1] : null, b: null, t: null };
+    else if ((m = /^#\/a\/([a-z0-9./-]+?)(?::(.*))?$/.exec(h))) {
+      const chain = m[1].split('/').filter(Boolean), path = m[2] && PATH_RE.test(m[2]) ? m[2] : '';
+      if (!(this.v.mode === 'app' && this.v.chain.join('/') === chain.join('/'))) this.appErr = null;
+      this.v = { mode: 'app', chain: chain.every((k) => APP_KEY.test(k)) ? chain.slice(0, AL.DEPTH) : [], path, b: null, t: null };
+    } else if (h.startsWith('#join=')) { const code = h.slice(6); history.replaceState(null, '', location.pathname + location.search + '#/b/' + LOBBY); this.v = { mode: 'board', b: LOBBY, t: null }; setTimeout(() => this.joinDialog(code), 50); }
     else this.v = { mode: 'board', b: LOBBY, t: null };
-    const app = $('#app'); app.classList.toggle('thread', !!this.v.t); app.classList.remove('drawer');
+    const app = $('#app'); app.classList.toggle('thread', !!this.v.t || (this.v.mode === 'apps' && !!this.v.sel)); app.classList.remove('drawer');
+    app.classList.toggle('appmode', this.v.mode === 'app');
     this.viewKey = null; this.replyTo = null; closePop();
     this.renderAll();
     const db = $('#detailBody'); if (db && this.v.t) db.scrollTop = 0;
@@ -282,8 +297,9 @@ const UI = {
     let h = `<div class="navh">${t('myBoards')}<button data-act="newBoard" title="${t('newBoard')}">＋</button></div>`;
     for (const b of App.joined) {
       const bi = boardInfo(b);
-      h += nav('#/b/' + b, b === LOBBY ? '🏠' : bi.priv ? '🔒' : '#', bi.name, this.v.mode === 'board' && this.v.b === b ? 0 : un[b], this.v.mode === 'board' && this.v.b === b);
+      h += nav('#/b/' + b, boardIcon(b), bi.name, this.v.mode === 'board' && this.v.b === b ? 0 : un[b], this.v.mode === 'board' && this.v.b === b);
     }
+    h += this.appsNav(nav);
     h += `<div class="navh">${t('explore')}</div>`;
     h += nav('#/discover', '🧭', t('discover'), 0, this.v.mode === 'discover');
     h += nav('#/notif', '🔔', t('notifications'), this.v.mode === 'notif' ? 0 : nNotif, this.v.mode === 'notif');
@@ -291,6 +307,7 @@ const UI = {
     setHTML($('#nav'), h);
   },
   renderList() {
+    if (this.v.mode === 'apps') { this.viewKey = null; this.renderAppCenter(); return; }
     const v = this.v, bar = $('#listBar'), tools = $('#listTools'), list = $('#threadList');
     const key = [v.mode, v.b, App.lang, App.joined.includes(v.b), v.b && boardInfo(v.b).name, App.welcome].join('|');
     if (this.viewKey !== key) {
@@ -298,7 +315,7 @@ const UI = {
       if (v.mode === 'board') {
         const bi = boardInfo(v.b), joined = App.joined.includes(v.b);
         setHTML(bar, `<button class="ibtn mobile-only" data-act="menu">☰</button>
-          <div class="grow" style="min-width:0"><h2 class="ell">${v.b === LOBBY ? '🏠' : bi.priv ? '🔒' : '#'} ${esc(bi.name)}</h2><div class="sub ell">${esc(bi.desc || (bi.priv ? t('privateHint') : t('publicHint')))}</div></div>
+          <div class="grow" style="min-width:0"><h2 class="ell">${boardIcon(v.b)} ${esc(bi.name)}</h2><div class="sub ell">${esc(bi.desc || (bi.priv ? t('privateHint') : t('publicHint')))}</div></div>
           ${joined ? '' : `<button class="btn sm" data-act="joinBoard">${t('join')}</button>`}
           <button class="ibtn" data-act="boardMenu" title="${t('more')}">⋯</button>
           <button class="btn pri sm" data-act="newThread">＋ ${t('newThread')}</button>`);
@@ -340,6 +357,7 @@ const UI = {
     this.hydrate(list);
   },
   renderDetail() {
+    if (this.v.mode === 'apps') { this.renderAppDetail(); return; }
     const bar = $('#detailBar'), body = $('#detailBody'); if (!bar) return;
     const r = this.v.t ? Store.ev.get(this.v.t) : null;
     if (!this.v.t) {
@@ -517,7 +535,7 @@ const UI = {
       }
       case 'dl': this.downloadAtt(el); break;
       case 'copy': copyText(el.dataset.copy || ($('#' + el.dataset.copyEl) || {}).textContent || ''); break;
-      default: if (this.settingsAct) this.settingsAct(a, el);
+      default: if (!(await this.appAct(a, el)) && this.settingsAct) this.settingsAct(a, el);
     }
   },
   async react(r, e) {

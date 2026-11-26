@@ -1,8 +1,14 @@
-# Dandelion BBS Protocol — `dandelion/1`
+# Dandelion Protocol — `dandelion/1`
 
-Status: v1 (stable core, extensible). This document is embedded in the reference
-client (`dandelion-bbs.html`) so that every copy of the app carries the full
-specification needed to build a compatible client.
+Status: v1 (stable core, extensible). Dandelion is a decentralized application
+platform: a forum (§3–§13) plus signed, sandboxed plugin apps (§17). This document
+is embedded in the reference client (`dandelion.html`) so that every copy of the
+app carries the full specification needed to build a compatible client or app.
+Source code: <https://github.com/freecom2035/Dandelion>.
+
+Dandelion 2.x is the same protocol as Dandelion BBS 1.x. The app platform only
+*adds* an event kind, two wire messages and a capability. 1.x clients keep
+working on the same network and relay app data without understanding it (§18).
 
 Key words MUST / SHOULD / MAY are used as in RFC 2119.
 
@@ -142,6 +148,7 @@ truncate rather than reject.
 | `mod` | board | `""` | `{op, target}` from board owner only. `op` ∈ `ban`,`unban` (target = pk), `pin`,`unpin` (target = post id), `vouch`,`unvouch` (target = pk, approved member), `mode` (target = `open` \| `members`, §13). Ops are applied in `t` order; the last one per (op-pair, target) wins |
 | `profile` | `""` | `""` | `{name ≤40, bio ≤300}`. Latest `t` per author wins |
 | `x` | private board | `""` | encrypted inner event, §5.2 |
+| `app` | app scope (§17.3) | `""` | `{app: app key, type ≤24, d: any canonical JSON}` app data, ≤ 24 KiB. PoW = default 15 bits |
 
 Reserved for future use: `edit`, `poll`, `vote`, `report`, `link`, `key`.
 
@@ -212,7 +219,7 @@ and an unsupported `dp` with `{dp:1,t:"err",e:"dp"}`. Unknown fields MUST be ign
 
 | request | reply | notes |
 |---|---|---|
-| `hello {app, caps[], peers[], cnt}` | `hello {...}` | handshake + peer exchange. `caps` e.g. `ev1 sum2 blob1 pex1 rdv1` |
+| `hello {app, caps[], peers[], cnt}` | `hello {...}` | handshake + peer exchange. `caps` e.g. `ev1 sum2 blob1 pex1 rdv1 app1` |
 | `push {evs[] ≤300}` | `ok {n}` | new events. MAY be sent with `noReply` and holding |
 | `sum {bs[] ≤300, all?}` | `sum {v:2, d: {scope: [count, xor, hz]}}` | digest per **scope** (§9) the responder holds, for the scopes in `bs`; with `all: true` also for its other scopes (≤ 300 total) |
 | `dsum {b, from}` | `dsum {d: {day: [count, xor]}}` | per-day digests of scope `b` for days ≥ `from` |
@@ -221,6 +228,7 @@ and an unsupported `dp` with `{dp:1,t:"err",e:"dp"}`. Unknown fields MUST be ign
 | `bget {h, o, l ≤131072}` | `bdat {h, o, s, d:b64}` or `bno {h}` | `s` = total blob size |
 | `peers {}` | `peers {peers[]}` | |
 | `ann {peers[], evs[]?}` | none | announcement, mainly for mailboxes (§10.3) |
+| `beacon {...}`, `room {...}` | see §17.7 | app rooms; only sent to peers advertising `app1` |
 
 `xor` = hex16 XOR of the first 8 bytes of the ids. `hz` = the responder's
 **horizon** for that scope: the first day it still keeps (0 = everything).
@@ -407,6 +415,10 @@ trust is the only way up.
   `tweetnacl` 1.0.3 (Unlicense), inlined.
 - UI languages: zh-CN, zh-TW, en, ja, ko, es, fr, de, ru (auto-detected).
 - IndexedDB `dandelion-bbs` (schema 1): `events`, `bmeta`, `bdata`, `peers`, `kv`.
+  The name and the other `dandelion-bbs…` identifiers (topic, derivation strings,
+  `BroadcastChannel`, Web Lock, share-code prefixes `dbbs1…`) are kept on purpose
+  for compatibility. App state lives in `kv`: `apps`, `appdata:<key>`,
+  `appOffers`, `appsRemoved`.
 
 ### 16.1 Resource limits (so the app can stay open for months)
 
@@ -437,3 +449,217 @@ trust is the only way up.
   UI suggests exporting a snapshot HTML (§11). The pending queue, peer cache,
   mailboxes and manual peers all persist, so a single surviving copy can
   restart the network.
+
+## 17. App platform
+
+Apps (plugins) are single-file web apps distributed as signed packages. They
+run sandboxed inside the client and talk to it only through a message API.
+The network is unchanged: app data travels as ordinary events (§3) and
+packages as ordinary blobs (§6).
+
+### 17.1 Package format (`.dapp`)
+
+File extension `.dapp`, media type `application/vnd.dandelion.app+json`, UTF-8
+JSON, ≤ 4 MiB:
+
+```json
+{ "format": "dandelion-app", "v": 1, "name": "minesweeper", "pub": "<hex64>",
+  "version": "1.0.0", "api": 1, "icon": "💣",
+  "title": {"en": "…", "zh-CN": "…"}, "desc": {"en": "…"},
+  "parent": "<parent app key> | \"\"", "slot": "game",
+  "slots": {"game": {"allow": ["storage", "rooms"]}},
+  "permissions": ["storage", "rooms"], "html": "<!DOCTYPE html>…",
+  "created": 0, "sig": "<hex128>" }
+```
+
+- `name` matches `^[a-z][a-z0-9-]{1,31}$`; `version` is `MAJOR.MINOR.PATCH`
+  (integers ≤ 9999); `api` is the platform API level (currently 1). Clients
+  MUST refuse packages with a higher `api` than they implement.
+- `title`/`desc` are strings or locale → string maps; `icon` is ≤ 8 chars
+  (an emoji); `html` is a complete HTML document, ≤ 3 MB.
+- **App key** = `name + "." + pub[0..20]`. The key identifies the app.
+  Same name with another publisher is a different app.
+- `parent` (optional) is the key of the app this one installs *into*, and
+  `slot` names the parent's slot. `slots` (optional, ≤ 8) declares which
+  permissions sub-apps in each slot may receive. Nesting depth ≤ 3.
+- **Signature**: `sig = Ed25519(sk_pub, SHA-256(utf8("dandelion-app/v1\n" + canonical(package without "sig"))))`
+  (canonical JSON, §1.1). Clients MUST verify it before storing or running a package.
+- **Updates** are packages with the same key (so same publisher key) and a
+  higher version. Clients MUST ask the user before installing third-party
+  updates. If the update requests new permissions, those MUST be confirmed
+  separately. The reference client keeps one previous version for rollback.
+
+### 17.2 Distribution
+
+- **Attachments**: a post or reply with a `.dapp` attachment (or one with the media
+  type above) is shown as an install card. The blob is fetched only on user
+  action, then verified, then a permission dialog is shown. After installation
+  a top-level app opens in the main menu and a sub-app opens inside its parent.
+- **App sharing board**: a built-in ownerless public board,
+  id = `H("dandelion/v1/board/apps")`, joined once by default (the user may leave).
+- **Discovery**: clients MAY list `.dapp` attachments found in held posts.
+- **Built-in apps** are embedded in the client file as a JSON array of
+  packages in `script#dandelion-apps` (every `<` escaped). They are installed
+  or updated at start-up with their requested permissions. Uninstalling a
+  built-in app is remembered (`kv appsRemoved`).
+- **Packs** (§11) MAY carry `apps: [package]`. Importing a public pack MUST NOT
+  install anything: the packages are only *offered* to the user. A full backup
+  additionally carries `appState: {reg: {key: {grants, enabled, data}}, removed}`
+  and restores apps, grants and app data. Old clients ignore both fields.
+
+### 17.3 App events and scopes
+
+- **App scope** = `H("dandelion/v1/app-scope/" + key)`. App events are
+  `kind: "app"`, `b` = app scope, `p` = `""`, `c = {app: key, type, d}`.
+  `type` matches `^[a-z0-9_-]{1,24}$`; `canonical(c)` ≤ 24 KiB.
+- Receivers index an app event only if `b == H(... + c.app)`.
+- A client holds (stores and syncs, §9) the scopes of the apps it has
+  installed, like joined boards. Other scopes follow the helper rules of §16.1.
+  1.x clients treat app events as an unknown kind (§4): they store and relay
+  them when helping, under the `other` quota.
+- Uninstalling an app releases its scope (§16.1 eviction).
+
+### 17.4 Permissions
+
+| permission | grants |
+|---|---|
+| `storage` | private key-value storage on this device, ≤ 1 MiB per app |
+| `identity` | read the user's public key and nickname |
+| `social` | read the local trust tier (§13.1) of other users |
+| `publish` | publish app events in its own scope (never forum kinds) |
+| `sign` | sign app statements (§17.6) |
+| `rooms` | create/join real-time rooms (§17.7) |
+| `children` | list and open its sub-apps |
+
+The user picks the permissions to grant at install time and can revoke them
+at any time. A grant change restarts the app. A sub-app's effective permissions
+= its grants ∩ its parent's `slots[slot].allow`. Always available: app info,
+toasts, title, in-app route, user names, `attest.verify`, `crypto.hash`.
+
+### 17.5 Sandbox and API
+
+- The app document runs in an `<iframe sandbox="allow-scripts">` (opaque origin,
+  no same-origin access, no popups, no top navigation) built from `srcdoc`. The
+  client prepends a `<head>` with this Content-Security-Policy:
+  `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';
+  img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none';
+  worker-src 'none'; frame-src 'none'; child-src 'none'; object-src 'none';
+  form-action 'none'; base-uri 'none'`, a no-referrer policy and the SDK script.
+  Since this `<head>` comes first, it is in force before any app code runs.
+  The SDK removes `RTCPeerConnection` and nested-frame `contentWindow` access.
+  The client's own CSP is inherited as well. A second `load` of the frame
+  (navigation) kills the app.
+- The client sends `{t: "dapp-init", info}` plus a `MessagePort` once. Calls are
+  `{id, m, p}` → `{id, r}` or `{id, e}`; notifications are `{ev, d}`
+  (`ping`, which the SDK answers with `{pong}`; `route`, `visibility`, `theme`,
+  `events`, `room`, `rooms`, `children`).
+- Methods: `app.info`; `ui.toast {text, kind}`, `ui.title {text}`,
+  `ui.route {path}` (path `^[A-Za-z0-9/_.=&%-]{0,200}$`, reflected in the URL);
+  `storage.get/set/del/keys`; `identity.me`; `users.info {pks}`;
+  `events.publish {type, d}` → event id; `events.query {type?, since?, author?, limit ≤1000}`;
+  `attest.sign {stmt}` → `{pk, sig}`; `attest.verify {items: [{pk, sig, stmt}] ≤500}` → `[bool]`;
+  `crypto.hash {v}` → hex SHA-256 of canonical JSON; `rooms.create/list/join/send/leave`;
+  `children.list`, `children.open {key, path}`; `platform.openApps`.
+- Routes: `#/apps` (App Center), `#/a/<k1>/<k2>…:<path>` (an app chain; the
+  last key runs and must be a child of the previous one).
+- Limits (reference): 3000 calls/min per instance, 30 publishes/min, 60
+  signatures/min per app; payloads must be canonical JSON (integers only).
+
+### 17.6 Attestations
+
+`attest.sign` returns `Ed25519(sk_user, SHA-256(utf8("dandelion-app-attest/v1\n" + key + "\n" + canonical(stmt))))`.
+The domain prefix and the app key bind the signature to one app, so it can never
+be replayed as an event (§3) or for another app. Apps never see private keys.
+
+### 17.7 Rooms (wire, capability `app1`)
+
+Small real-time groups (≤ 16) in a star topology through the host. Messages
+are sent with `noReply` except `join`. The sender identity is the public key
+in the NKN source address (`id.pk`), which NKN authenticates.
+
+- `beacon {app, room: hex16, name, n, max, meta, host: addr, hop: 0|1}` — the
+  host announces an open room every 15 s to ≤ 8 peers with `app1`, and also sends
+  its open-room beacons straight to an `app1` peer right after a `hello` exchange
+  with it (at most once per 15 s per peer). A receiver
+  with `hop: 0` (and `host` = source) MAY relay it once with `hop: 1` to ≤ 4 peers.
+  Clients keep beacons ≤ 60 s.
+- `room {op, app, room, …}`:
+  `join` → reply `room {op: "welcome", members: [pk], meta}` or
+  `room {op: "deny", e: "full" | "closed" | "noRoom"}`;
+  `msg {d, to?}` (guest → host; the host delivers it and forwards to `to` or to
+  all other members, adding `from`); `msg {from, d}` (host → guest);
+  `peers {members}`; `leave`; `close`; `ka` (keepalive every 10 s; a member
+  silent for 35 s is dropped). `canonical(d)` ≤ 32 KiB.
+- Room traffic has its own per-source budget (reference 900/min) instead of
+  the 240/min limit of §8. Relay tabs cannot hold rooms.
+
+### 17.8 Resource management (reference client)
+
+Only the app on screen runs (one instance). It is stopped — iframe removed,
+port closed, timers cleared, rooms closed or left, pending calls dropped —
+when the user navigates away, the tab stays hidden for 2 min (10 min with an
+open room), the app or one of its ancestors is updated, uninstalled or
+re-permissioned, or it fails the watchdog (no `pong` 20 s after a `ping`).
+Package and data caches are bounded, and beacons expire. The App Center shows
+what is running.
+
+### 17.9 Security notes
+
+- The sandbox gives an app no direct network access. Its remaining channel is
+  rooms, which reveal the user's NKN address to room members. A nested
+  `about:blank` frame could still reach WebRTC in some browsers. The client
+  mitigates this but cannot rule it out, so a hostile app could leak the IP
+  address and whatever data it was granted.
+- Apps cannot read forum data, keys, other apps' storage or the platform DOM.
+  They can display misleading content: install only apps from publishers you
+  trust (the publisher key is shown on install).
+- Packages and app events are public. Do not put secrets in them.
+
+### 17.10 Trustworthy scores without a server (Minesweeper reference app)
+
+The built-in Game Hall (`games`, slot `game`) hosts *Minesweeper Duel*,
+a real-time race on the same board. Its results are verifiable by anyone:
+
+1. **Fair board**: each player sends `commit = H(canonical({r}))` for a random
+   secret `r`; after all commits are in, all `r` are revealed and checked. The
+   seed is `H(canonical({g: gid, r: {pk: r}}))`, so no player (including the
+   host) can choose the board. Mines avoid the centre 3×3, which is opened for
+   everyone at t = 0.
+2. **Replayable moves**: each player's moves are a flat list
+   `[cell, Δms, …]` of reveals that changed the board. Replaying them on the
+   seed yields `{ok, ms, cells}` deterministically. Implausible speeds
+   (> 20 actions/s) are rejected.
+3. **Witnesses**: players see each other's progress live. They refuse to sign if
+   a claimed time is more than 10 s earlier than the moment the moves arrived.
+4. **Statement** `{g: "minesweeper", v: 1, id, lvl, w, h, m, t0, players, commits,
+   reveals, res: {pk: {ok, ms, cells, mv}}, rank}` (`rank` = finishers by time,
+   then others by cells, then time, ties by pk). Every player in `res` signs it
+   (§17.6). Players who left are listed in `players` but not in `res`, and get
+   no rating change.
+5. **Publication**: every signer publishes `app` event `type: "match"`,
+   `d: {stmt, sigs}`. Leaderboards dedupe by `H(stmt)`, re-verify everything
+   locally (signatures, commit/reveal, replay, rank) and compute pairwise Elo
+   (start 1200, K = 32/(n−1)). Each pair counts at most 5 times per UTC day.
+6. **Limits**: cryptography cannot rule out bots or one person playing several
+   identities. Clients therefore offer a "trust network only" view that counts
+   only matches whose players are `known`/`trusted` locally (§13.1). There is no
+   trusted clock either: `t0` is the host's claim.
+
+## 18. Upgrading from Dandelion BBS 1.x
+
+- **Compatibility**: same wire protocol (`dp: 1`), event format (`v: 1`),
+  topic, rendezvous mailboxes, board ids, share codes and IndexedDB schema.
+  2.x advertises `app1` in `caps`. 1.x peers ignore it and answer `beacon`/`room`
+  with `err unknown`, so 2.x never sends them to peers without `app1`.
+- **Same location** (same URL, or the same `file://` path in the same browser):
+  open `dandelion.html` instead of the old file. It reuses the existing
+  IndexedDB: identity, boards, posts and settings are all there.
+- **Different location** (new folder, new host, other browser): in the old
+  client use *Settings → Data → Full backup*, then *Import* it in the new one.
+  Do not move it through untrusted channels: it contains the identity.
+- **Spreading the upgrade**: *Share the platform* publishes a clean copy of the
+  client (empty snapshot, no personal data) as an HTML attachment, by default
+  in the Lobby. 1.x users see a normal downloadable file. 2.x marks
+  `dandelion*.html` attachments as platform packages. Users should only run
+  copies from people they trust, or build from source.
+- **Downgrade** is possible too: 1.x simply ignores app data.

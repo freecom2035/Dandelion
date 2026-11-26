@@ -79,9 +79,13 @@ Object.assign(UI, {
         </div>
         <div class="box2"><h4>🌼 ${t('spreadTitle')}</h4><div class="small muted">${t('spreadDesc')}</div>
           <label class="row small" style="margin-top:8px"><input type="checkbox" id="exBlobs" checked> ${t('includeAtt')}</label>
+          <label class="row small" style="margin-top:4px"><input type="checkbox" id="exApps"> ${t('includeApps')}</label>
+          <div class="small muted" style="margin-left:22px">${t('includeAppsDesc')}</div>
           <div class="row wrap" style="margin-top:10px"><button class="btn pri" data-act="exportHtml">⬇ ${t('exportHtml')}</button><button class="btn" data-act="exportPack">⬇ ${t('exportPack')}</button></div></div>
-        <div class="box2"><h4>🔐 ${t('backupTitle')}</h4><div class="small muted">${t('backupDesc')}</div>
-          <div class="row wrap" style="margin-top:10px"><button class="btn" data-act="exportFull">⬇ ${t('exportFull')}</button><button class="btn" data-act="importPack">⬆ ${t('importPack')}</button></div></div>`;
+        <div class="box2"><h4>🔐 ${t('backupTitle')}</h4><div class="small muted">${t('backupDesc')} ${t('backupAppsDesc')}</div>
+          <div class="row wrap" style="margin-top:10px"><button class="btn" data-act="exportFull">⬇ ${t('exportFull')}</button><button class="btn" data-act="importPack">⬆ ${t('importPack')}</button></div></div>
+        <div class="box2"><h4>🚀 ${t('upgradeTitle')}</h4><div class="small">${md(t('upgradeDesc'))}</div>
+          <div class="row wrap" style="margin-top:10px"><button class="btn" data-act="sharePlatform">✿ ${t('sharePlatform')}</button><button class="btn" data-act="exportClean">⬇ ${t('exportClean')}</button></div></div>`;
       this.fillStats();
     } else if (tab === 'identity') {
       el.innerHTML = `<div class="box2"><div class="row" style="gap:12px">${avatar(me, 44)}<div style="min-width:0"><b>${esc(nameOf(me))}</b><div class="mono">${me}</div></div></div></div>
@@ -97,7 +101,9 @@ Object.assign(UI, {
       $('#thSeg').onclick = (e) => { const b = e.target.closest('[data-v]'); if (!b) return; App.settings.theme = b.dataset.v; saveSettings(); applyTheme(); for (const x of b.parentElement.children) x.classList.toggle('on', x === b); };
     } else if (tab === 'about') {
       const spec = ($('#dandelion-spec') || {}).textContent || '';
-      el.innerHTML = `<div class="box2"><b>Dandelion BBS</b> <span class="mono">${C.APP}</span><div class="small" style="margin-top:6px">${t('aboutText')}</div></div>
+      el.innerHTML = `<div class="box2"><b>Dandelion</b> <span class="mono">${C.APP}</span> · <span class="mono">dandelion/1</span><div class="small" style="margin-top:6px">${t('aboutText')}</div>
+          <div class="small" style="margin-top:6px">${t('sourceCode')}: <a href="${REPO_URL}" target="_blank" rel="noopener noreferrer">${REPO_URL}</a></div></div>
+        <div class="box2"><h4>🧩 ${t('appPlatform')}</h4><div class="small">${md(t('appsIntro'))}</div><div class="small" style="margin-top:6px">${md(t('appsDevIntro'))}</div></div>
         <div class="box2 small">${t('licenses')}</div>
         <div class="row" style="margin:14px 0 8px"><h4 class="grow" style="margin:0">📘 ${t('protocol')}</h4><button class="btn sm" data-act="dlSpec">⬇ spec.md</button></div>
         <pre class="spec">${esc(spec.trim())}</pre>`;
@@ -109,7 +115,7 @@ Object.assign(UI, {
     let persisted = false; try { persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : false; } catch { /* ignore */ }
     const nPriv = [...Store.ev.values()].filter((r) => r.ev.k === 'x').length;
     if (!$('#dStats')) return;
-    const mine = new Set(['', ...App.joined, ...Object.keys(App.priv)]), helpers = [...Store.sc.keys()].filter((b) => !mine.has(b)).length;
+    const mine = new Set(['', ...App.joined, ...Object.keys(App.priv), ...App.appScopes]), helpers = [...Store.sc.keys()].filter((b) => !mine.has(b)).length;
     el.innerHTML = `<div>${t('events')}</div><div>${Store.ev.size} <span class="muted small">(${t('encryptedN', { n: nPriv })})</span></div>
       <div>${t('storeLimit')}</div><div>${fmtSize(Store.bytes)} / ${fmtSize(storeBudget())}${helpers ? ' · ' + t('helperBoards', { n: helpers }) : ''}</div>
       <div>${t('attCache')}</div><div>${Blobs.metaCount} · ${fmtSize(Blobs.total)}</div>
@@ -149,8 +155,8 @@ Object.assign(UI, {
       case 'exportHtml': case 'exportPack': {
         el.disabled = true;
         try {
-          const pack = await buildPack({ full: false, blobs: !!($('#exBlobs') || {}).checked, maxBlob: 30 * 1048576 });
-          if (a === 'exportHtml') download(`dandelion-bbs-${stamp()}.html`, exportSnapshotHtml(pack), 'text/html');
+          const pack = await buildPack({ full: false, blobs: !!($('#exBlobs') || {}).checked, apps: !!($('#exApps') || {}).checked, maxBlob: 30 * 1048576 });
+          if (a === 'exportHtml') download(`dandelion-${stamp()}.html`, exportSnapshotHtml(pack), 'text/html');
           else download(`dandelion-pack-${stamp()}.json`, JSON.stringify(pack), 'application/json');
         } finally { el.disabled = false; }
         break;
@@ -161,6 +167,7 @@ Object.assign(UI, {
         download(`dandelion-backup-${stamp()}.json`, JSON.stringify(pack), 'application/json');
         break;
       }
+      case 'exportClean': download(`dandelion-${C.APP.split('/')[1]}.html`, exportSnapshotHtml({}), 'text/html'); break;
       case 'importPack':
         pickFiles(async (fs) => {
           for (const f of fs) {
@@ -169,6 +176,7 @@ Object.assign(UI, {
               if (/^\s*</.test(txt)) { const m = /<script[^>]*id="dandelion-snapshot"[^>]*>([\s\S]*?)<\/script>/.exec(txt); txt = m ? m[1] : '{}'; }
               const r = await importPack(JSON.parse(txt));
               toast(t('importDone', { n: r.added, total: r.total }), 'ok');
+              if (r.apps) toast(t(JSON.parse(txt).full ? 'appsRestored' : 'appsOffered', { n: r.apps }), 'ok');
               if (r.identity && r.identity !== App.me.seed && (await ask(t('restoreTitle'), esc(t('importIdentity')), t('restore'), true))) {
                 await kvSet('identity', { seed: r.identity, created: Date.now() }); location.reload();
               }
@@ -189,7 +197,7 @@ Object.assign(UI, {
       case 'unblock': App.blocked.delete(el.dataset.pk); await saveApp('blocked'); Store.ver++; this.renderTab('identity'); this.renderAll(); break;
       case 'unmute': await Guard.readmit(el.dataset.pk); Tabs.kv(); setHTML($('#netDyn'), netDynHtml()); this.renderAll(); break;
       case 'untrust': App.trusted.delete(el.dataset.pk); await saveApp('trusted'); Guard.ver++; Guard._known = null; Tabs.kv(); setHTML($('#netDyn'), netDynHtml()); this.renderAll(); break;
-      case 'dlSpec': download('dandelion-bbs-protocol-v1.md', ($('#dandelion-spec') || {}).textContent || '', 'text/markdown'); break;
+      case 'dlSpec': download('dandelion-protocol-v1.md', ($('#dandelion-spec') || {}).textContent || '', 'text/markdown'); break;
     }
   },
 });
@@ -233,8 +241,10 @@ async function main() {
   App.trusted = new Set(await kvGet('trusted', [])); App.dropped = new Set(await kvGet('dropped', []));
   const dev = await acquireDevice(); Net.devId = dev.id; Net.primary = dev.primary;
   if (!dev.primary) { Net.relay = true; Net.state = 'relay'; }
+  if (!(await kvGet('appsBoardJoined', false))) { if (!App.joined.includes(APPS_BOARD)) App.joined.push(APPS_BOARD); await saveApp('joined'); await kvSet('appsBoardJoined', true); }
   await Guard.init(); await Store.load(); await Blobs.init();
   Tabs.init();
+  await Apps.init();
   UI.init();
   if (App.memOnly) toast(t('memOnly'), 'bad');
   await importSnapshot();

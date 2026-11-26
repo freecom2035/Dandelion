@@ -1,0 +1,45 @@
+/* Signs apps/<name>/{manifest.json,index.html} into apps/dist/<name>.dapp (§17.1–17.2).
+   The publisher key lives in build/publisher.key (git-ignored, generated on first run). Keep it secret:
+   whoever holds it can publish updates that installed clients accept as the same app.
+   Usage: node build/pack-app.mjs [name ...]   (default: every app under apps/) */
+import fs from 'node:fs';
+import vm from 'node:vm';
+import crypto from 'node:crypto';
+
+const root = new URL('../', import.meta.url);
+const read = (p) => fs.readFileSync(new URL(p, root), 'utf8');
+const ctx = {
+  console, crypto: globalThis.crypto, TextEncoder, TextDecoder, setTimeout, clearTimeout, setInterval, btoa, atob, URL, Blob,
+  BigInt, Math, JSON, Date, Promise, Uint8Array, Int32Array, Object, Array, Number, String, Error, Map, Set,
+  document: { documentElement: { outerHTML: '' }, getElementById: () => null }, navigator: { languages: ['en'] }, location: { protocol: 'file:' },
+};
+ctx.window = ctx; ctx.self = ctx; ctx.globalThis = ctx;
+vm.createContext(ctx);
+vm.runInContext(read('build/node_modules/tweetnacl/nacl-fast.min.js'), ctx);
+vm.runInContext(read('src/core.js') + '\n;globalThis.__T={signPackage,verifyPackage,appKeyOf,hex,unhex,Cx,nacl};', ctx);
+const T = ctx.__T;
+await T.Cx.init();
+
+const keyFile = new URL('build/publisher.key', root);
+let seed;
+if (fs.existsSync(keyFile)) seed = fs.readFileSync(keyFile, 'utf8').trim();
+else { seed = crypto.randomBytes(32).toString('hex'); fs.writeFileSync(keyFile, seed + '\n', { mode: 0o600 }); console.log('generated build/publisher.key — keep it secret, never commit it'); }
+if (!/^[0-9a-f]{64}$/.test(seed)) throw new Error('build/publisher.key must hold 64 hex chars');
+const pub = T.hex(T.nacl.sign.keyPair.fromSeed(T.unhex(seed)).publicKey);
+
+const all = fs.readdirSync(new URL('apps/', root)).filter((d) => fs.existsSync(new URL(`apps/${d}/manifest.json`, root)));
+const names = process.argv.slice(2).length ? process.argv.slice(2) : all;
+fs.mkdirSync(new URL('apps/dist/', root), { recursive: true });
+for (const name of names) {
+  const man = JSON.parse(read(`apps/${name}/manifest.json`));
+  const html = read(`apps/${name}/index.html`);
+  let parent = man.parent || '';
+  if (parent.startsWith('@')) parent = T.appKeyOf(parent.slice(1), pub);
+  const pkg = { format: 'dandelion-app', v: 1, api: 1, ...man, parent, pub, html, created: Date.now() };
+  if (!parent) { delete pkg.parent; delete pkg.slot; }
+  const signed = T.signPackage(pkg, seed);
+  await T.verifyPackage(signed);
+  const out = JSON.stringify(signed);
+  fs.writeFileSync(new URL(`apps/dist/${name}.dapp`, root), out);
+  console.log(`apps/dist/${name}.dapp`, (out.length / 1024).toFixed(1), 'KB', T.appKeyOf(name, pub), 'v' + man.version);
+}

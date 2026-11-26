@@ -193,6 +193,7 @@ const Net = {
     p.live = p.seen = Date.now(); p.fails = 0; p.next = 0;
     if (r) { p.app = str(r.app, 60); p.caps = Array.isArray(r.caps) ? r.caps.slice(0, 20).map((x) => str(x, 20)) : []; }
     this.savePeer(p);
+    if (r && p.caps.includes('app1')) Rooms.greet(p.addr);
   },
   markFail(p) { p.fails = (p.fails || 0) + 1; p.live = 0; p.out = false; p.next = Date.now() + Math.min(6 * 3600e3, 20000 * 2 ** Math.min(p.fails, 10)); this.savePeer(p); },
   penalty(src, why) {
@@ -256,7 +257,7 @@ const Net = {
     const busy = () => J({ t: 'err', e: 'busy' });
     if (m.dp !== C.DP) return J({ t: 'err', e: 'dp' });
     if ((this.bad.get(src) || 0) >= 50) return false;
-    if (!this.rateOk(src)) return J({ t: 'err', e: 'rate' });
+    if (m.t === 'room' ? !Gov.take('room:' + src, 900) : !this.rateOk(src)) return J({ t: 'err', e: 'rate' });
     const p = ADDR.test(src) ? this.addPeer(src, 'inbound') : null;
     if (p) { const was = p.live > Date.now() - C.LIVE_MS; p.live = p.seen = Date.now(); p.fails = 0; p.next = 0; this.savePeer(p); if (!was) { UI.netChanged(); setTimeout(() => this.flushPending([src]), 1500); } }
     try {
@@ -281,6 +282,8 @@ const Net = {
           return J(await Blobs.serve(m));
         case 'peers': return J({ t: 'peers', peers: this.sample(20) });
         case 'ann': this.onAnn(m, src); return false;
+        case 'beacon': Rooms.onBeacon(m, src); return false;
+        case 'room': { const r = Rooms.onRoom(m, src); return r ? J(r) : false; }
         case 'ok': case 'err': return false;
         default: return J({ t: 'err', e: 'unknown' });
       }

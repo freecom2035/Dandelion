@@ -1,0 +1,15 @@
+{
+  "name": "minesweeper",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "💣",
+  "title": { "en": "Minesweeper Duel", "zh-CN": "扫雷对战", "zh-TW": "踩地雷對戰" },
+  "desc": {
+    "en": "Real-time multiplayer Minesweeper race on the same board, with fair commit-reveal boards, co-signed results and a verifiable leaderboard.",
+    "zh-CN": "多人实时扫雷竞速：同一张雷盘、承诺-揭示公平生成、全员联署战绩、可验证排行榜。",
+    "zh-TW": "多人即時踩地雷競速：同一張雷盤、承諾-揭示公平生成、全員聯署戰績、可驗證排行榜。"
+  },
+  "parent": "@games",
+  "slot": "game",
+  "permissions": ["storage", "identity", "social", "publish", "sign", "rooms"]
+}

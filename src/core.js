@@ -1,11 +1,13 @@
 'use strict';
-/* Dandelion BBS reference client. Protocol: element #dandelion-spec (also Settings → About). */
+/* Dandelion — decentralized app platform (forum + plugin apps) on NKN. Reference client of protocol `dandelion/1`;
+   spec: element #dandelion-spec (also Settings → About). Source: https://github.com/freecom2035/Dandelion */
 const ORIGINAL_HTML = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
 
+const REPO_URL = 'https://github.com/freecom2035/Dandelion';
 const C = {
   DP: 1,
-  APP: 'dandelion-bbs-html/1.0.0',
-  CAPS: ['ev1', 'sum2', 'blob1', 'pex1', 'rdv1'],
+  APP: 'dandelion-html/2.0.0',
+  CAPS: ['ev1', 'sum2', 'blob1', 'pex1', 'rdv1', 'app1'],
   TOPIC: 'dandelion-bbs-v1',
   SUB_DURS: [400000, 100000, 65535],
   RDV_N: 8,
@@ -211,10 +213,11 @@ const kvSet = (k, v) => DB.put('kv', { k, v });
 /* ---------- app state ---------- */
 const App = {
   me: null, settings: { ...DEF_SETTINGS }, joined: [], priv: {}, hints: {}, lastRead: {}, blocked: new Set(),
-  trusted: new Set(), dropped: new Set(), notifSeen: 0, welcome: true, firstRun: false, memOnly: false, lang: 'en',
+  trusted: new Set(), dropped: new Set(), appScopes: new Set(), notifSeen: 0, welcome: true, firstRun: false, memOnly: false, lang: 'en',
 };
 const LOBBY = sha256hex('dandelion-bbs/v1/board/lobby');
 const privBoardId = (k, o) => sha256hex('dandelion-bbs/v1/private-board/' + k + '/' + o);
+const APPS_BOARD = sha256hex('dandelion/v1/board/apps');
 const saveApp = (k) => kvSet(k, App[k] instanceof Set ? [...App[k]] : App[k]);
 
 function setIdentity(seed) {
@@ -227,6 +230,58 @@ function parseRecovery(s) {
   if (!m) return null;
   const seed = m[1].toLowerCase();
   return hex(sha256(unhex(seed))).slice(0, 4) === m[2].toLowerCase() ? seed : null;
+}
+
+/* ---------- app packages (§17): protocol primitives; the runtime is in apps.js ---------- */
+const APP_API = 1, APP_MIME = 'application/vnd.dandelion.app+json';
+const APP_NAME = /^[a-z][a-z0-9-]{1,31}$/, APP_KEY = /^[a-z][a-z0-9-]{1,31}\.[0-9a-f]{20}$/, SLOT = /^[a-z][a-z0-9-]{0,19}$/;
+const SEMVER = /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,3})$/;
+const APP_PERMS = ['storage', 'identity', 'social', 'publish', 'sign', 'rooms', 'children'];
+const appKeyOf = (name, pub) => name + '.' + pub.slice(0, 20);
+const SCOPES = new Map();
+function appScope(key) {
+  let s = SCOPES.get(key);
+  if (!s) { s = sha256hex('dandelion/v1/app-scope/' + key); if (SCOPES.size > 5000) SCOPES.clear(); SCOPES.set(key, s); }
+  return s;
+}
+const pkgBody = (p) => { const o = { ...p }; delete o.sig; return o; };
+const pkgDigest = (p) => sha256(utf8('dandelion-app/v1\n' + canon(pkgBody(p))));
+const attestDigest = (key, stmt) => sha256(utf8('dandelion-app-attest/v1\n' + key + '\n' + canon(stmt)));
+const cmpVer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
+const isAppAtt = (a) => !!a && typeof a.n === 'string' && (/\.dapp$/i.test(a.n) || a.m === APP_MIME);
+const isPlatformAtt = (a) => !!a && typeof a.n === 'string' && /^dandelion[\w.-]*\.html?$/i.test(a.n);
+const locText = (v, n = 200) => (typeof v === 'string' ? v : v && typeof v === 'object' ? str(v[App.lang] ?? v[App.lang.split('-')[0]] ?? v.en ?? Object.values(v)[0], n) : '').slice(0, n);
+function checkPackage(p) {
+  const bad = 'badPackage';
+  if (!p || typeof p !== 'object' || Array.isArray(p) || p.format !== 'dandelion-app' || p.v !== 1) return bad;
+  if (typeof p.name !== 'string' || !APP_NAME.test(p.name) || typeof p.pub !== 'string' || !HEX64.test(p.pub)) return bad;
+  if (typeof p.version !== 'string' || !SEMVER.test(p.version) || !Number.isSafeInteger(p.api) || p.api < 1 || !Number.isSafeInteger(p.created)) return bad;
+  if (p.api > APP_API) return 'needPlatform';
+  if (typeof p.html !== 'string' || !p.html.length || p.html.length > 3e6) return bad;
+  if (!Array.isArray(p.permissions) || p.permissions.some((x) => !APP_PERMS.includes(x))) return bad;
+  const parent = p.parent ?? '';
+  if (typeof parent !== 'string' || (parent && !APP_KEY.test(parent)) || parent === appKeyOf(p.name, p.pub)) return bad;
+  if (parent && (typeof p.slot !== 'string' || !SLOT.test(p.slot))) return bad;
+  if (p.slots != null) {
+    if (typeof p.slots !== 'object' || Array.isArray(p.slots) || Object.keys(p.slots).length > 8) return bad;
+    for (const [k, v] of Object.entries(p.slots)) if (!SLOT.test(k) || !v || !Array.isArray(v.allow) || v.allow.some((x) => !APP_PERMS.includes(x))) return bad;
+  }
+  for (const f of ['title', 'desc']) if (p[f] != null && typeof p[f] !== 'string' && (typeof p[f] !== 'object' || Object.values(p[f]).some((x) => typeof x !== 'string'))) return bad;
+  if (p.icon != null && (typeof p.icon !== 'string' || p.icon.length > 8)) return bad;
+  if (typeof p.sig !== 'string' || !HEX128.test(p.sig)) return 'badSig';
+  return null;
+}
+async function verifyPackage(p) {
+  const e = checkPackage(p); if (e) throw new Error(e);
+  let d; try { d = pkgDigest(p); } catch { throw new Error('badPackage'); }
+  if (!(await Cx.verify(d, p.sig, p.pub))) throw new Error('badSig');
+  return p;
+}
+function signPackage(p, seedHex) {
+  const kp = nacl.sign.keyPair.fromSeed(unhex(seedHex)), o = pkgBody(p);
+  o.pub = hex(kp.publicKey);
+  o.sig = hex(nacl.sign.detached(pkgDigest(o), kp.secretKey));
+  return o;
 }
 
 /* ---------- events ---------- */
@@ -296,6 +351,7 @@ const Store = {
   sc: new Map(), // scope → { n, bytes, last }
   hz: {}, // scope → first day still kept and synchronised
   feed: new Map(), feedDirty: new Set(), toMe: [], part: new Set(),
+  appEv: new Map(), onApp: null, // app scope → event ids (kind 'app', §17.3)
   async load() {
     this.hz = await kvGet('hz', {});
     const rows = await DB.all('events');
@@ -353,6 +409,9 @@ const Store = {
       case 'profile':
         if (!rec.priv && rec.b === '') { const p = this.profiles.get(rec.a); if (!p || p.t < rec.t) this.profiles.set(rec.a, { name: str(c.name, 40).trim(), bio: str(c.bio, 300), t: rec.t }); }
         break;
+      case 'app':
+        if (!rec.priv && typeof c.app === 'string' && APP_KEY.test(c.app) && rec.b === appScope(c.app)) { addArr(this.appEv, rec.b, rec.id); if (this.onApp) this.onApp(rec); }
+        break;
     }
   },
   bump(id, t) { if ((this.lastAct.get(id) || 0) < t) this.lastAct.set(id, t); },
@@ -368,7 +427,7 @@ const Store = {
   },
   async removeMany(recs) {
     if (!recs.length) return;
-    const ids = new Set(), tr = { replies: new Set(), reacts: new Set(), dels: new Set(), mods: new Set(), locked: new Set() };
+    const ids = new Set(), tr = { replies: new Set(), reacts: new Set(), dels: new Set(), mods: new Set(), locked: new Set(), app: new Set() };
     for (const rec of recs) {
       if (this.ev.get(rec.id) !== rec) continue;
       ids.add(rec.id); this.ev.delete(rec.id); this.bytes -= rec.sz; this.pend.delete(rec.id); this.from.delete(rec.id);
@@ -381,11 +440,12 @@ const Store = {
       else if (rec.k === 'react') tr.reacts.add(rec.p);
       else if (rec.k === 'del') tr.dels.add(rec.p);
       else if (rec.k === 'mod') tr.mods.add(rec.b);
+      else if (rec.k === 'app') tr.app.add(rec.b);
       if (rec.k === 'post' || rec.k === 'reply') this.feedDirty.add(rec.b);
     }
     if (!ids.size) return;
     const prune = (map, keys) => { for (const k of keys) { const a = (map.get(k) || []).filter((id) => !ids.has(id)); if (a.length) map.set(k, a); else map.delete(k); } };
-    prune(this.replies, tr.replies); prune(this.reacts, tr.reacts); prune(this.dels, tr.dels); prune(this.mods, tr.mods); prune(this.locked, tr.locked);
+    prune(this.replies, tr.replies); prune(this.reacts, tr.reacts); prune(this.dels, tr.dels); prune(this.mods, tr.mods); prune(this.locked, tr.locked); prune(this.appEv, tr.app);
     for (const b of tr.mods) this.modCache.delete(b);
     this.toMe = this.toMe.filter((id) => !ids.has(id));
     this.ver++;
@@ -394,7 +454,7 @@ const Store = {
   /* which scopes we keep: global metadata, joined boards, private boards we hold keys for,
      and (when "help store" is on and there is room) other boards seen on the network */
   wants(b) {
-    if (b === '' || App.joined.includes(b) || App.priv[b]) return true;
+    if (b === '' || App.joined.includes(b) || App.priv[b] || App.appScopes.has(b)) return true;
     if (!App.settings.replicate || App.dropped.has(b)) return false;
     return this.sc.has(b) || this.bytes < storeBudget() * 0.7;
   },
@@ -403,7 +463,7 @@ const Store = {
     if (ev.b && day(ev.t) < (this.hz[ev.b] || 0)) return !!(ev.p && this.ev.has(ev.p));
     return true;
   },
-  held() { const s = new Set(['', ...App.joined, ...Object.keys(App.priv)]); for (const b of this.sc.keys()) if (!App.dropped.has(b)) s.add(b); return [...s]; },
+  held() { const s = new Set(['', ...App.joined, ...Object.keys(App.priv), ...App.appScopes]); for (const b of this.sc.keys()) if (!App.dropped.has(b)) s.add(b); return [...s]; },
   scopeSum(b, from) { let n = 0, x = 0n; const m = this.sd.get(b); if (m) for (const [d, s] of m) if (d >= from) { n += s.ids.size; x ^= s.x; } return [n, xhex(x)]; },
   daySums(b, from) { const o = {}, m = this.sd.get(b); if (m) for (const [d, s] of m) if (d >= from && s.ids.size) o[d] = [s.ids.size, xhex(s.x)]; return o; },
   sumFor(bs, all) {
@@ -482,7 +542,7 @@ const Store = {
   /* keep the local replica within budget: release other boards first, then the oldest days of
      joined boards (own posts, pinned, participated and still-active threads are kept) */
   async enforce() {
-    const lim = storeBudget(), mine = new Set([...App.joined, ...Object.keys(App.priv)]);
+    const lim = storeBudget(), mine = new Set([...App.joined, ...Object.keys(App.priv), ...App.appScopes]);
     const helpers = [...this.sc.entries()].filter(([b]) => b && !mine.has(b)).sort((x, y) => x[1].last - y[1].last);
     if ((this.bytes <= lim && !helpers.some(([b]) => App.dropped.has(b))) || this._enf || Net.relay) return;
     this._enf = true;
@@ -545,6 +605,7 @@ const Store = {
 /* ---------- board semantics ---------- */
 function boardInfo(b) {
   if (b === LOBBY) return { id: LOBBY, name: t('lobby'), desc: t('lobbyDesc'), owner: null, priv: false, builtin: true };
+  if (b === APPS_BOARD) return { id: b, name: t('appsBoard'), desc: t('appsBoardDesc'), owner: null, priv: false, builtin: true };
   const bd = Store.boards.get(b); if (bd) return bd;
   const pi = App.priv[b]; if (pi) return { id: b, name: pi.n || t('privateBoard'), desc: '', owner: pi.o, priv: true, ph: true };
   const h = App.hints[b];
@@ -788,6 +849,8 @@ const Tabs = {
       this.send({ t: 'bd', q: m.q, ok });
     } else if (m.t === 'bd') {
       const w = this.wait.get(m.q); if (w) { this.wait.delete(m.q); w(m.ok); }
+    } else if (m.t === 'apps' && Hooks.appsChanged) {
+      await Hooks.appsChanged();
     } else if (m.t === 'net' && Net.relay) {
       this.net = { n: m.n, st: m.st, at: Date.now() }; UI.netChanged && UI.netChanged();
     }
@@ -866,7 +929,9 @@ function packRecs(full, maxBytes) {
   for (const { r } of recs) { if (sz + r.sz > maxBytes) continue; out.push(r); sz += r.sz; }
   return out;
 }
-async function buildPack({ full = false, blobs = false, maxBlob = 30 * 1048576, maxEv = 8 * 1048576 } = {}) {
+/* filled in by apps.js: packApps(full) → { apps?, appState? }, importApps(pack) → number of apps offered/restored */
+const Hooks = { packApps: null, importApps: null, appsChanged: null };
+async function buildPack({ full = false, blobs = false, apps = false, maxBlob = 30 * 1048576, maxEv = 8 * 1048576 } = {}) {
   const recs = packRecs(full, maxEv), events = recs.map((r) => r.ev);
   const pack = { format: 'dandelion-pack', v: 1, created: Date.now(), app: C.APP, events, peers: Net.sample(40), nodes: Net.nodes.filter((n) => n.src !== 'manual' && !n.fail).sort((a, b) => b.ok - a.ok).map((n) => n.u).slice(0, 30), full };
   if (blobs) {
@@ -882,6 +947,7 @@ async function buildPack({ full = false, blobs = false, maxBlob = 30 * 1048576, 
     }
   }
   if (full) Object.assign(pack, { identity: { seed: App.me.seed }, priv: App.priv, joined: App.joined, hints: App.hints, settings: App.settings });
+  if ((apps || full) && Hooks.packApps) Object.assign(pack, await Hooks.packApps(full));
   return pack;
 }
 async function importPack(pack, onProg) {
@@ -911,8 +977,9 @@ async function importPack(pack, onProg) {
     if (pack.hints && typeof pack.hints === 'object') { Object.assign(App.hints, pack.hints); await saveApp('hints'); }
     Tabs.kv();
   }
+  const apps = Hooks.importApps ? await Hooks.importApps(pack).catch((e) => { log('apps import', e); return 0; }) : 0;
   UI.schedule();
-  return { added, total: evs.length, identity: pack.full && pack.identity && typeof pack.identity.seed === 'string' && HEX64.test(pack.identity.seed) ? pack.identity.seed : null };
+  return { added, apps, total: evs.length, identity: pack.full && pack.identity && typeof pack.identity.seed === 'string' && HEX64.test(pack.identity.seed) ? pack.identity.seed : null };
 }
 async function importSnapshot() {
   const el = document.getElementById('dandelion-snapshot'); if (!el) return;

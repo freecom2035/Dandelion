@@ -14,7 +14,7 @@ vm.createContext(ctx);
 vm.runInContext(src('build/node_modules/tweetnacl/nacl-fast.min.js'), ctx);
 ctx.UI = { schedule() {}, netChanged() {} };
 ctx.Net = { relay: false, sm: new Map(), penalty() {}, active: () => [] };
-vm.runInContext(src('src/core.js') + '\n' + src('src/guard.js') + '\n;DB=MemDB;globalThis.__T={sha256,Sha256,canon,checkEvent,makeEvent,makePrivEvent,mine,lzb,hex,unhex,utf8,b64,unb64,b64url,unb64url,parseCode,makeCode,privBoardId,setIdentity,App,Store,Cx,recoveryCode,parseRecovery,bodyOf,C,LOBBY,DB:()=>DB,MemDB,Guard,Gov,dupKey,day,storeBudget,threadsOf,foldedOf,packRecs};', ctx);
+vm.runInContext(src('src/core.js') + '\n' + src('src/guard.js') + '\n;DB=MemDB;globalThis.__T={sha256,Sha256,canon,checkEvent,makeEvent,makePrivEvent,mine,lzb,hex,unhex,utf8,b64,unb64,b64url,unb64url,parseCode,makeCode,privBoardId,setIdentity,App,Store,Cx,recoveryCode,parseRecovery,bodyOf,C,LOBBY,DB:()=>DB,MemDB,Guard,Gov,dupKey,day,storeBudget,threadsOf,foldedOf,packRecs,appKeyOf,appScope,pkgDigest,attestDigest,checkPackage,verifyPackage,signPackage,cmpVer,isAppAtt,isPlatformAtt,APP_KEY,APPS_BOARD,nacl};', ctx);
 const T = ctx.__T;
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
@@ -150,6 +150,72 @@ ok((T.Store.hz[jb] || 0) > T.day(old) && T.Store.hz[jb] <= T.day(now) - T.C.KEEP
 ok(T.Store.accepts(fake({ b: jb, t: old })) === false && T.Store.accepts(fake({ b: jb })) === true, 'events before horizon refused, recent accepted');
 const pr = T.packRecs(false, 200 * 1024);
 ok(pr.reduce((s, r) => s + r.sz, 0) <= 200 * 1024 && pr[0].a === own, 'snapshot capped and own content first');
+
+{ // ---- app packages (§17) ----
+const pubSeed = T.hex(new Uint8Array(crypto.randomBytes(32)));
+const base = { format: 'dandelion-app', v: 1, name: 'demo-app', version: '1.2.3', api: 1, title: { en: 'Demo' }, icon: '🧪', permissions: ['storage', 'rooms'], slots: { game: { allow: ['storage'] } }, html: '<p>hi</p>', created: Date.now() };
+const pkg = T.signPackage(base, pubSeed), key = T.appKeyOf('demo-app', pkg.pub);
+ok(T.APP_KEY.test(key) && (await T.verifyPackage(JSON.parse(JSON.stringify(pkg)))) && pkg.sig.length === 128, 'package signs and verifies');
+let perr = ''; try { await T.verifyPackage({ ...pkg, html: '<p>evil</p>' }); } catch (e) { perr = e.message; } ok(perr === 'badSig', 'tampered package → badSig');
+perr = ''; try { await T.verifyPackage({ ...pkg, pub: T.hex(new Uint8Array(crypto.randomBytes(32))) }); } catch (e) { perr = e.message; } ok(perr === 'badSig', 'package re-attributed to another key → badSig');
+ok(T.checkPackage({ ...pkg, name: 'Bad Name' }) === 'badPackage' && T.checkPackage({ ...pkg, permissions: ['root'] }) === 'badPackage' && T.checkPackage({ ...pkg, api: 99 }) === 'needPlatform', 'package structure checks');
+ok(T.checkPackage({ ...pkg, parent: 'games.0123456789abcdef0123' }) === 'badPackage' && T.checkPackage({ ...pkg, parent: 'games.0123456789abcdef0123', slot: 'game' }) === null, 'child package needs a slot');
+ok(T.cmpVer('1.10.0', '1.9.9') > 0 && T.cmpVer('2.0.0', '2.0.0') === 0 && T.cmpVer('0.9.1', '1.0.0') < 0, 'semver compare');
+ok(T.isAppAtt({ n: 'x.dapp' }) && T.isAppAtt({ n: 'x.json', m: 'application/vnd.dandelion.app+json' }) && !T.isAppAtt({ n: 'x.html' }) && T.isPlatformAtt({ n: 'dandelion-2.0.0.html' }), 'attachment detection');
+const scope = T.appScope(key);
+ok(scope === crypto.createHash('sha256').update('dandelion/v1/app-scope/' + key).digest('hex') && T.APPS_BOARD === crypto.createHash('sha256').update('dandelion/v1/board/apps').digest('hex'), 'app scope / apps board derivation');
+const aev = await T.makeEvent('app', scope, '', { app: key, type: 'match', d: { x: 1 } });
+ok((await T.checkEvent(aev)) === null && T.lzb(T.unhex(aev.id)) >= 15, 'app event valid with default PoW (accepted by 1.x clients)');
+const arec = T.Store.index(aev);
+ok((T.Store.appEv.get(scope) || []).includes(aev.id), 'app event indexed under its scope');
+const wrong = T.Store.index(await T.makeEvent('app', T.LOBBY, '', { app: key, type: 'x', d: 1 }));
+ok(!(T.Store.appEv.get(T.LOBBY) || []).length && wrong, 'app event outside its scope not indexed as app data');
+T.App.appScopes = new Set([scope]);
+ok(T.Store.wants(scope) && T.Store.held().includes(scope), 'installed app scope is held and synced');
+await T.Store.removeMany([arec]);
+ok(!T.Store.appEv.has(scope), 'app index pruned on removal');
+const stmt = { g: 'demo', n: 3 }, kp = T.nacl.sign.keyPair.fromSeed(T.unhex(seed));
+const asig = T.hex(T.nacl.sign.detached(T.attestDigest(key, stmt), kp.secretKey));
+ok(await T.Cx.verify(T.attestDigest(key, stmt), asig, T.App.me.pk), 'attestation verifies');
+ok(!(await T.Cx.verify(T.attestDigest('other.0123456789abcdef0123', stmt), asig, T.App.me.pk)), 'attestation bound to the app key');
+
+// ---- Minesweeper logic (apps/minesweeper, §17.10) ----
+const msHtml = src('apps/minesweeper/index.html');
+const MS = new Function(/<script id="logic">([\s\S]*?)<\/script>/.exec(msHtml)[1] + '\nreturn MS;')();
+let shaMs = true;
+for (let n = 0; n < 200; n++) { const s = crypto.randomBytes(n).toString('base64') + 'é漢'; if (MS.sha256hex(s) !== crypto.createHash('sha256').update(s).digest('hex')) { shaMs = false; break; } }
+ok(shaMs, 'game sha256 matches node');
+ok(MS.canon({ b: [1, 'x'], a: { d: null, c: true } }) === T.canon({ b: [1, 'x'], a: { d: null, c: true } }), 'game canonical JSON = platform canonical JSON');
+const P = MS.PRESETS.i, rv = { [T.App.me.pk]: 'a'.repeat(64), ['f'.repeat(64)]: 'b'.repeat(64) };
+const sd = MS.seedOf('0123456789abcdef', rv), L1 = MS.layout(sd, P.w, P.h, P.m), L2 = MS.layout(sd, P.w, P.h, P.m);
+const centre = MS.nbrs(L1, L1.start).concat(L1.start);
+ok(L1.mine.join() === L2.mine.join() && L1.mine.reduce((s, x) => s + x, 0) === P.m && centre.every((i) => !L1.mine[i]), 'board deterministic, right mine count, centre safe');
+const play = (seedHex, speed) => { const g = MS.newGame(seedHex, P.w, P.h, P.m); let t = 0; for (let i = 0; i < g.L.n; i++) if (!g.L.mine[i] && !g.open[i]) { t += speed; MS.reveal(g, i, t); } return g; };
+const gA = play(sd, 400), rA = MS.replay(sd, P.w, P.h, P.m, gA.moves);
+ok(gA.won && rA.ok && rA.ms === gA.endT && rA.cells === P.w * P.h - P.m && rA.plausible, 'replay reproduces a won game');
+const gB = MS.newGame(sd, P.w, P.h, P.m); MS.reveal(gB, L1.mine.indexOf(1), 5000);
+const rB = MS.replay(sd, P.w, P.h, P.m, gB.moves);
+ok(gB.dead && rB && !rB.ok && rB.dead && rB.ms === 5000, 'replay reproduces a loss');
+ok(!MS.replay(sd, P.w, P.h, P.m, play(sd, 5).moves).plausible, 'superhuman speed flagged implausible');
+ok(MS.replay(sd, P.w, P.h, P.m, [...gB.moves, 0, 10]) === null, 'moves after the end rejected');
+const pA = T.App.me.pk, pB = 'f'.repeat(64), players = [pA, pB].sort();
+const sec = { [pA]: T.hex(new Uint8Array(crypto.randomBytes(32))), [pB]: T.hex(new Uint8Array(crypto.randomBytes(32))) };
+const commits = Object.fromEntries(players.map((p) => [p, MS.hash({ r: sec[p] })]));
+const gid = 'aa00bb11cc22dd33', seedM = MS.seedOf(gid, sec);
+const g1 = play(seedM, 300), g2 = MS.newGame(seedM, P.w, P.h, P.m); MS.reveal(g2, g2.L.mine.indexOf(1), 9000);
+const res = { [pA]: { ...MS.replay(seedM, P.w, P.h, P.m, g1.moves), mv: g1.moves }, [pB]: { ...MS.replay(seedM, P.w, P.h, P.m, g2.moves), mv: g2.moves } };
+for (const r of Object.values(res)) { delete r.dead; delete r.plausible; }
+const st = { g: 'minesweeper', v: 1, id: gid, lvl: 'i', w: P.w, h: P.h, m: P.m, t0: Date.now(), players, commits, reveals: sec, res, rank: MS.rankOf(res) };
+ok(MS.checkStmt(st) === null && st.rank[0] === pA, 'match statement verifies, winner first');
+ok(MS.checkStmt({ ...st, res: { ...res, [pA]: { ...res[pA], ms: res[pA].ms - 1000 } } }) !== null, 'faked time rejected by replay');
+ok(MS.checkStmt({ ...st, reveals: { ...sec, [pB]: 'c'.repeat(64) } }) === 'reveal', 'reveal not matching commit rejected');
+ok(MS.checkStmt({ ...st, rank: [...st.rank].reverse() }) === 'rank', 'wrong ranking rejected');
+ok(T.canon(st).length < 24000, 'statement fits in one app event (' + T.canon(st).length + ' B)');
+const rt = MS.ratings([{ s: st }, { s: { ...st, t0: st.t0 + 1 } }]);
+ok(rt[0].pk === pA && rt[0].r > 1200 && rt[1].r < 1200 && rt[0].w === 2, 'Elo ratings');
+const many = Array.from({ length: 9 }, (_, i) => ({ s: { ...st, t0: st.t0 + i } }));
+ok(MS.ratings(many)[0].r === MS.ratings(many.slice(0, 5))[0].r, 'same pair counted at most 5×/day');
+}
 
 if (process.env.BENCH) {
   T.App.settings.storeMB = 4096; T.Store.enforceSoon = () => {};
