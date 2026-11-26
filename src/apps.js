@@ -10,11 +10,12 @@ const APP_THEME_VARS = ['bg', 'bg2', 'panel', 'panel2', 'line', 'line2', 'tx', '
 const PATH_RE = /^[A-Za-z0-9/_.=&%-]{0,200}$/;
 const plainData = (v, n) => { let s; try { s = JSON.stringify(v); } catch { throw new Error('badData'); } if (s === undefined) return null; if (s.length > n) throw new Error('tooBig'); return JSON.parse(s); };
 const errMsg = (e) => String((e && e.message) || e).slice(0, 120);
-/* untrusted hint on a .dapp attachment (§4.1): which app and version it claims to be */
+const hostOf = (u) => { try { return new URL(u).host; } catch { return ''; } };
+/* untrusted hint on a .dapp attachment (§4.1): which app and version it claims to be, and its name until downloaded */
 const appHint = (a) => {
   const x = a && a.app;
   return x && typeof x === 'object' && typeof x.k === 'string' && APP_KEY.test(x.k) && typeof x.v === 'string' && SEMVER.test(x.v) && (!x.p || (typeof x.p === 'string' && APP_KEY.test(x.p)))
-    ? { key: x.k, version: x.v, parent: x.p || '' } : null;
+    ? { key: x.k, version: x.v, parent: x.p || '', title: locMap(x.t, 60), desc: locMap(x.d, 160), icon: str(x.i, 8) } : null;
 };
 
 function appDoc(html) {
@@ -94,6 +95,67 @@ const Apps = {
     this.pkgC.clear(); this.pkgC.set(key, p);
     return p;
   },
+  /* packages from the web (§17.2): https only (plain http just for localhost); GitHub page links map to the raw file, jsDelivr as a mirror */
+  srcUrls(u) {
+    let x; try { x = new URL(String(u).trim()); } catch { throw new Error('badUrl'); }
+    if (!(x.protocol === 'https:' || (x.protocol === 'http:' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(x.hostname))) || x.username || x.password) throw new Error('badUrl');
+    x.hash = '';
+    let m = x.hostname === 'github.com' && x.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/]+)\/(.+)$/);
+    if (m) return [`https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}/${m[4]}`, `https://cdn.jsdelivr.net/gh/${m[1]}/${m[2]}@${m[3]}/${m[4]}`];
+    m = x.hostname === 'raw.githubusercontent.com' && !x.search && x.pathname.match(/^\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/);
+    if (m && m[3] !== 'refs') return [x.href, `https://cdn.jsdelivr.net/gh/${m[1]}/${m[2]}@${m[3]}/${m[4]}`];
+    return [x.href];
+  },
+  async fetchUrl(u, onProg) {
+    let bytes = null, err = 'fetchFail';
+    for (const url of this.srcUrls(u)) {
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 45000);
+      try {
+        const r = await fetch(url, { cache: 'no-cache', credentials: 'omit', referrerPolicy: 'no-referrer', signal: ac.signal });
+        if (!r.ok) { err = 'http' + r.status; continue; }
+        const len = +r.headers.get('content-length') || 0;
+        if (len > AL.PKG) throw new Error('tooBig');
+        const rd = r.body.getReader(), parts = []; let n = 0;
+        for (;;) {
+          const { done, value } = await rd.read(); if (done) break;
+          n += value.length; if (n > AL.PKG) { ac.abort(); throw new Error('tooBig'); }
+          parts.push(value); if (onProg && len) onProg(n / len);
+        }
+        bytes = new Uint8Array(n); let o = 0; for (const p of parts) { bytes.set(p, o); o += p.length; }
+        break;
+      } catch (e) { if (e.message === 'tooBig') throw e; err = e.name === 'AbortError' ? 'timeout' : 'fetchFail'; } finally { clearTimeout(tm); }
+    }
+    if (!bytes) throw new Error(err);
+    return this.parse(bytes);
+  },
+  /* re-fetch an app's source URL; a newer package becomes an offer the user confirms (Apps.offers) */
+  async checkSrc(key) {
+    const r = this.reg[key]; if (!r || !r.src) return null;
+    const p = await this.fetchUrl(r.src);
+    if (appKeyOf(p.name, p.pub) !== key) throw new Error('srcOther');
+    r.srcAt = Date.now(); await this.save();
+    if (cmpVer(p.version, r.version) <= 0) return null;
+    if (!this.offers.some((o) => o.key === key && o.version === p.version)) await this.addOffer(p, r.src);
+    return p;
+  },
+  async checkSources(force) {
+    let n = 0;
+    for (const r of this.list()) {
+      if (!r.src || (!force && Date.now() - (r.srcAt || 0) < 86400000)) continue;
+      try { if (await this.checkSrc(r.key)) n++; } catch (e) { log('app source', r.key, errMsg(e)); }
+    }
+    if (n) Tabs.send({ t: 'apps' });
+    return n;
+  },
+  async addOffer(p, src) {
+    const key = appKeyOf(p.name, p.pub), bytes = utf8(JSON.stringify(p)), h = hex(sha256(bytes));
+    await Blobs.put(h, bytes, 1);
+    const old = this.offers.find((o) => o.key === key); if (old && old.h !== h) await this.unpin(old.h);
+    this.offers = this.offers.filter((o) => o.key !== key);
+    this.offers.push(Object.assign(this.metaOf(p), { h, size: bytes.length, at: Date.now() }, src ? { src } : null));
+    if (this.offers.length > 50) { for (const o of this.offers.splice(0, this.offers.length - 50)) await this.unpin(o.h); }
+    await kvSet('appOffers', this.offers);
+  },
   async pkgBytes(key) { const r = this.reg[key]; return r ? Blobs.getBytes(r.h) : null; },
   async unpin(h) {
     if (!h || Object.values(this.reg).some((r) => r.h === h || (r.prev && r.prev.h === h))) return;
@@ -111,6 +173,7 @@ const Apps = {
       prev: old && old.h !== h ? { version: old.version, h: old.h } : old ? old.prev : null,
       builtin: !!(opt.builtin || (old && old.builtin && opt.builtin !== false)), enabled: true,
       installed: old ? old.installed : Date.now(), updated: Date.now(),
+      src: opt.src !== undefined ? opt.src : (old && old.src) || '', srcAt: opt.src ? Date.now() : (old && old.srcAt) || 0,
     });
     if (old && old.prev && old.prev.h !== h && (!this.reg[key].prev || this.reg[key].prev.h !== old.prev.h)) await this.unpin(old.prev.h);
     if (this.removed.delete(key)) await kvSet('appsRemoved', [...this.removed]);

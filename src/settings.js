@@ -265,7 +265,9 @@ async function main() {
   if (App.memOnly) toast(t('memOnly'), 'bad');
   await importSnapshot();
   Store.enforceSoon();
+  const srcCheck = () => { if (!Net.relay && navigator.onLine !== false) Apps.checkSources().then((n) => { if (n) UI.renderAll(); }).catch((e) => log('app sources', e)); };
+  setTimeout(srcCheck, 60000); setInterval(srcCheck, 3600000);
   if (typeof nkn === 'undefined' || !nkn.MultiClient) { toast('NKN SDK failed to load', 'bad'); return; }
   if (!Net.relay) Net.init();
 }
-main().catch((e) => { console.error(e); const d = document.createElement('div'); d.className = 'toast bad'; d.style.cssText = 'position:fixed;top:20px;left:20px;z-index:99'; d.textContent = 'Startup error: ' + (e && e.message); document.body.appendChild(d); });
+main().catch((e) => { console.error(e); if (window.DL_BOOT) DL_BOOT.fail(); const d = document.createElement('div'); d.className = 'toast bad'; d.style.cssText = 'position:fixed;top:20px;left:20px;z-index:99'; d.textContent = 'Startup error: ' + (e && e.message); document.body.appendChild(d); });

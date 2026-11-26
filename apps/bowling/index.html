@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Bowling</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font-family:var(--font,system-ui,sans-serif);background:var(--bg,#0f1115);color:var(--tx,#e8e8ea);font-size:14px;-webkit-user-select:none;user-select:none;overflow:hidden}
+#app{display:flex;flex-direction:column;height:100%}
+.top{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line,#2a2e38);flex-wrap:wrap;min-height:44px}
+.grow{flex:1;min-width:0}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:2px 8px;border-radius:7px;background:var(--panel2,#1d2029);border:1px solid var(--line,#2a2e38);color:var(--tx2,#aaa);white-space:nowrap}
+.tag.ac{color:var(--ac,#f6b93b)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 16px;border-radius:10px;border:1px solid var(--line2,#363b47);background:var(--panel2,#1d2029);color:inherit;cursor:pointer;font:inherit;white-space:nowrap}
+.btn:hover:not(:disabled){border-color:var(--ac,#f6b93b)}
+.btn.pri{background:var(--ac,#f6b93b);border-color:transparent;color:#1a1300;font-weight:700}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px}
+#main{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+.board{flex:none;padding:6px 8px 4px;overflow-x:auto}
+.board:empty{display:none}
+table.sb{width:100%;min-width:330px;table-layout:fixed;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;background:var(--panel,#181b22);border:1px solid var(--line,#2a2e38);border-radius:10px;overflow:hidden}
+.sb th{font-size:10.5px;font-weight:600;color:var(--tx3,#888);padding:2px 0;text-align:center;border-bottom:1px solid var(--line,#2a2e38)}
+.sb td{padding:0;text-align:center;border-left:1px solid var(--line,#2a2e38);border-top:1px solid var(--line,#2a2e38);vertical-align:top}
+.sb tr:nth-child(2) td{border-top:0}
+.sb td.pn{border-left:0;text-align:left;padding:0 6px;vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;font-weight:600}
+.sb td.tt{vertical-align:middle;font-weight:800;font-size:14px;color:var(--tx,#e8e8ea)}
+.sb tr.cur td{background:color-mix(in srgb,var(--ac,#f6b93b) 12%,transparent)}
+.sb td.cf{box-shadow:inset 0 0 0 2px var(--ac,#f6b93b)}
+.mk{display:flex;justify-content:flex-end;height:15px}
+.mk i{font-style:normal;width:15px;height:15px;line-height:15px;font-size:11px;font-weight:700;border-left:1px solid var(--line,#2a2e38);border-bottom:1px solid var(--line,#2a2e38)}
+.mk i:first-child{border-left:0}
+.mk i.x{color:#ff6b6b}.mk i.s{color:#5fb3ff}
+.ft{height:16px;line-height:16px;font-size:12px;font-weight:700}
+.sb.cpt .mk,.sb.cpt .mk i{height:13px;line-height:13px}.sb.cpt .ft{height:13px;line-height:13px;font-size:11px}
+.av{width:20px;height:20px;border-radius:6px;display:inline-grid;place-items:center;font-size:11px;font-weight:800;color:#1a1300;flex:none;vertical-align:middle;margin-right:4px}
+.timer{font-variant-numeric:tabular-nums;font-size:11px;color:var(--ac,#f6b93b);font-weight:400}
+.stage{flex:1;min-height:170px;position:relative;overflow:hidden}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:default}
+#cv.aim{cursor:crosshair}
+.hint{font-size:12px;color:var(--tx3,#888);text-align:center;padding:4px 10px 0;min-height:20px}
+.ctl{display:flex;align-items:flex-end;justify-content:center;gap:10px 14px;flex-wrap:wrap;padding:4px 12px 10px}
+.ctl.off{display:none}
+.sl{display:flex;flex-direction:column;gap:1px;font-size:11.5px;color:var(--tx3,#888);flex:1 1 110px;max-width:190px;min-width:96px}
+.sl b{font-weight:600;color:var(--tx2,#bbb);display:flex;justify-content:space-between}
+.sl b em{font-style:normal;color:var(--tx3,#888);font-weight:400;font-variant-numeric:tabular-nums}
+.sl input{width:100%;accent-color:var(--ac,#f6b93b);margin:4px 0 0}
+#roll{height:44px;min-width:170px;position:relative;overflow:hidden;flex:0 0 auto;touch-action:none}
+#roll i{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,#3ecf8e,#f6e03b 60%,#ef5b5b);opacity:.55;pointer-events:none}
+#roll span{position:relative}
+.ov{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.35);z-index:5;padding:14px}
+.box{background:var(--panel,#181b22);border:1px solid var(--line,#2a2e38);border-radius:var(--r,14px);padding:16px 18px;max-width:620px;width:100%;max-height:100%;overflow:auto;color:var(--tx,#e8e8ea)}
+.box h3{margin:0 0 10px;font-size:17px}
+.muted{color:var(--tx3,#888)}.small{font-size:12.5px}
+.box table:not(.sb){width:100%;border-collapse:collapse;margin:8px 0}
+.box table:not(.sb) td,.box table:not(.sb) th{padding:6px;border-top:1px solid var(--line,#2a2e38);text-align:left;font-size:13px;vertical-align:middle}
+.box table:not(.sb) th{border-top:0;color:var(--tx3,#888);font-weight:600}
+.box table:not(.sb) td.num,.box table:not(.sb) th.num{font-variant-numeric:tabular-nums;text-align:right}
+.box td.big{font-size:18px;font-weight:800;color:var(--ac,#f6b93b)}
+.pos{color:var(--ok,#3ecf8e)}.neg{color:var(--bad,#ef5b5b)}
+.row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center}
+.rules{font-size:13px;line-height:1.65;color:var(--tx2,#bbb)}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--panel,#181b22);border:1px solid var(--line2,#363b47);padding:9px 14px;border-radius:10px;font-size:13px;z-index:9}
+@media (max-width:560px){.top{padding:6px 8px;gap:6px}.board{padding:4px 4px 2px}.sb td.pn{font-size:11px;padding:0 3px}.av{display:none}.mk i{width:12px;font-size:10px}.sb td.tt{font-size:12px}.ft{font-size:10.5px}.ctl{gap:6px 10px;padding:2px 8px 8px}.sl{min-width:80px}#roll{min-width:140px}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top" id="top"></div>
+  <div id="main">
+    <div class="board" id="board"></div>
+    <div class="stage" id="stage"><canvas id="cv"></canvas></div>
+    <div class="hint" id="hint"></div>
+    <div class="ctl off" id="ctl"></div>
+    <div id="ov"></div>
+  </div>
+</div>
+<script>
+/*@include _lib/tablekit.js*/
+/*@include bowling/bowl.js*/
+/*@include bowling/ui.js*/
+</script>
+</body>
+</html>

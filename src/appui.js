@@ -56,7 +56,7 @@ Object.assign(UI, {
     const bar = $('#listBar'), tools = $('#listTools'), list = $('#threadList');
     const disc = Apps.discovered(), tab = this.appTab;
     setHTML(bar, `<button class="ibtn mobile-only" data-act="menu">☰</button><div class="grow" style="min-width:0"><h2 class="ell">🧭 ${t('appCenter')}</h2><div class="sub ell">${t('appCenterSub')}</div></div>
-      <button class="btn sm" data-act="appFromFile">📂 ${t('installFromFile')}</button>`);
+      <button class="btn sm" data-act="appFromUrl">🔗 ${t('installFromUrl')}</button><button class="btn sm" data-act="appFromFile">📂 ${t('installFromFile')}</button>`);
     const tb = (id, label, n) => `<button class="${tab === id ? 'on' : ''}" data-act="appTab" data-tab="${id}">${label}${n ? ` <span class="badge">${n}</span>` : ''}</button>`;
     setHTML(tools, `<div class="tabs">${tb('installed', t('appsInstalled'))}${tb('discover', t('appsDiscover'), disc.filter((d) => Apps.discState(d) === 'new' || Apps.discState(d) === 'update').length)}${tb('offers', t('appsOffers'), Apps.offers.length)}</div>`);
     let h = '';
@@ -75,7 +75,7 @@ Object.assign(UI, {
         : `<div class="empty"><div class="big">🔭</div>${t('noDiscovered')}<div style="margin-top:14px"><button class="btn" data-go="#/b/${APPS_BOARD}">${t('appsBoard')}</button></div></div>`);
     } else {
       h = Apps.offers.length ? Apps.offers.map((o) => `<div class="card appcard"><div class="row">${appIco(o)}<div class="grow" style="min-width:0"><div class="row"><b class="ell">${esc(locText(o.title, 60) || o.name)}</b><span class="tag">v${esc(o.version)}</span></div>
-          <div class="small muted ell">${esc(locText(o.desc, 160))}</div><div class="row small" style="margin-top:4px">${pubTag(o.pub)}<span class="muted">${fmtSize(o.size || 0)}</span></div></div>
+          <div class="small muted ell">${esc(locText(o.desc, 160))}</div><div class="row small" style="margin-top:4px">${pubTag(o.pub)}<span class="muted">${fmtSize(o.size || 0)}</span>${o.src ? `<span class="muted ell" title="${esc(o.src)}">🔗 ${esc(hostOf(o.src))}</span>` : ''}</div></div>
           <div class="row" style="flex-direction:column;gap:6px"><button class="btn pri sm" data-act="offerInstall" data-key="${o.key}">${t('install')}</button><button class="btn ghost sm" data-act="offerDrop" data-key="${o.key}">${t('dismiss')}</button></div></div></div>`).join('')
         : `<div class="empty"><div class="big">📦</div>${t('noOffers')}</div>`;
     }
@@ -85,10 +85,12 @@ Object.assign(UI, {
     const info = m || hint, ex = info && Apps.reg[info.key], c = ex ? cmpVer(info.version, ex.version) : 0;
     const state = !ex ? '' : c > 0 ? `<span class="tag ac">${t('updateAvail')}</span>` : c < 0 ? `<span class="tag">${t('olderTag', { v: ex.version })}</span>` : `<span class="tag">${t('installedTag')}</span>`;
     const from = inList ? `<div class="row small muted" style="margin-top:6px;gap:6px">${authorHtml(rec.a, 16, rec.b)}<span>${ago(rec.t)}</span><a href="#/t/${rec.k === 'post' ? rec.id : rec.p}">${t('viewPost')}</a></div>` : '';
-    const title = m ? `${esc(m.icon)} ${esc(locText(m.title, 60) || m.name)} <span class="tag">v${esc(m.version)}</span>` : esc(safeName(a.n)) + (hint ? ` <span class="tag">v${esc(hint.version)}</span>` : '');
-    return `<div class="${inList ? 'card appcard' : 'file dappfile'}"><div class="${inList ? 'row' : 'row grow'}" style="min-width:0">${inList ? '' : '<div class="fi">🧩</div>'}<div class="grow" style="min-width:0">
-      <div class="row" style="gap:6px;min-width:0"><span class="ell">${title}</span>${state}</div>
-      <div class="small muted">${fmtSize(a.s)} · ${t('appPackage')}${m ? ' · ' + pubTag(m.pub) : ''}</div><div class="prog hidden"><i></i></div>${from}</div>
+    /* before the package is downloaded, its name comes from the local install or else the attachment's hint */
+    const look = m || ex || hint, name = look && locText(look.title, 60), icon = (look && look.icon) || '🧩', desc = look && locText(look.desc, 160);
+    const title = `${inList ? esc(icon) + ' ' : ''}${esc(name || safeName(a.n))}${info ? ` <span class="tag">v${esc(info.version)}</span>` : ''}`;
+    return `<div class="${inList ? 'card appcard' : 'file dappfile'}"><div class="${inList ? 'row' : 'row grow'}" style="min-width:0">${inList ? '' : `<div class="fi">${esc(icon)}</div>`}<div class="grow" style="min-width:0">
+      <div class="row" style="gap:6px;min-width:0"><b class="ell">${title}</b>${state}</div>
+      ${desc ? `<div class="small muted ell">${esc(desc)}</div>` : ''}<div class="small muted">${fmtSize(a.s)} · ${t('appPackage')}${m ? ' · ' + pubTag(m.pub) : ''}</div><div class="prog hidden"><i></i></div>${from}</div>
       ${ex && c <= 0 ? `<button class="btn sm" data-go="#/a/${Apps.chainOf(ex.key).join('/')}">${t('open')}</button>` : `<button class="btn pri sm" data-act="appAtt" data-h="${a.h}" data-e="${rec.id}">🧩 ${ex ? t('update') : t('installApp')}</button>`}${inList ? '' : `<button class="btn sm" data-act="dl" data-h="${a.h}" data-e="${rec.id}" title="${t('download')}">⬇</button>`}</div></div>`;
   },
 
@@ -109,7 +111,7 @@ Object.assign(UI, {
           <div class="kv"><span>${t('resInstalled')}</span><b>${apps.length} · ${fmtSize(sz)}</b></div>
           <div class="muted" style="margin-top:6px">${t('resPolicy')}</div>
           ${res.running ? `<button class="btn sm" style="margin-top:8px" data-act="appStop">⏹ ${t('appStop')}</button>` : ''}</div></div>
-        <div class="row wrap"><button class="btn" data-act="appFromFile">📂 ${t('installFromFile')}</button><button class="btn" data-go="#/b/${APPS_BOARD}">🧩 ${t('appsBoard')}</button><button class="btn" data-act="sharePlatform">✿ ${t('sharePlatform')}</button></div>
+        <div class="row wrap"><button class="btn" data-act="appFromUrl">🔗 ${t('installFromUrl')}</button><button class="btn" data-act="appFromFile">📂 ${t('installFromFile')}</button><button class="btn" data-go="#/b/${APPS_BOARD}">🧩 ${t('appsBoard')}</button><button class="btn" data-act="sharePlatform">✿ ${t('sharePlatform')}</button></div>
       </div>`);
       return;
     }
@@ -133,6 +135,8 @@ Object.assign(UI, {
         <div class="kv"><span>${t('appData')}</span><b id="appDataSz">…</b></div>
         <div class="kv"><span>${t('installedAt')}</span><span>${fullTime(r.installed)}${r.updated !== r.installed ? ' · ' + t('updatedAt') + ' ' + ago(r.updated) : ''}</span></div>
         ${r.prev ? `<div class="kv"><span>${t('prevVersion')}</span><span>v${esc(r.prev.version)}</span></div>` : ''}
+        ${r.src ? `<div class="kv"><span>${t('appSource')}</span><span class="row" style="gap:6px;min-width:0"><span class="mono ell" title="${esc(r.src)}">${esc(r.src)}</span><button class="btn sm" data-act="appCheckSrc" data-key="${r.key}">🔄 ${t('checkUpdate')}</button></span></div>
+          <div class="small muted">${t('appSourceHint', { t: r.srcAt ? ago(r.srcAt) : '—' })}</div>` : ''}
       </div>
       <h4 style="margin:14px 0 4px">${t('permissions')}</h4><div class="small muted">${t('permsHint')}</div>${perms}
       <div class="small muted" style="margin-top:8px">${t('effectivePerms')}: ${[...eff].map((p) => t('perm_' + p)).join(', ') || '—'}</div>
@@ -146,27 +150,27 @@ Object.assign(UI, {
   },
 
   /* ----- install flow ----- */
-  async installPkg(p, from) {
+  async installPkg(p, from, src) {
     const key = appKeyOf(p.name, p.pub), ex = Apps.reg[key];
     if (p.parent && !Apps.reg[p.parent]) {
       const bp = Apps.builtins.get(p.parent) || null;
       if (!bp) { toast(t('needParent', { p: p.parent }), 'bad'); return null; }
       if (!(await this.installPkg(bp, 'builtin'))) return null;
     }
-    const grants = await this.permDialog(p, ex, from);
+    const grants = await this.permDialog(p, ex, from, src);
     if (!grants) return null;
     try {
-      await Apps.install(p, grants);
+      await Apps.install(p, grants, src ? { src } : {});
       toast(t(ex ? 'appUpdated' : 'appInstalled', { name: locText(p.title, 60) || p.name }), 'ok');
       this.appTab = 'installed';
       return key;
     } catch (e) { toast(t('appErr_' + errMsg(e)) !== 'appErr_' + errMsg(e) ? t('appErr_' + errMsg(e)) : errMsg(e), 'bad'); return null; }
   },
-  async installAndOpen(p, from) {
-    const key = await this.installPkg(p, from);
+  async installAndOpen(p, from, src) {
+    const key = await this.installPkg(p, from, src);
     if (key) location.hash = '#/a/' + Apps.chainOf(key).join('/');
   },
-  permDialog(p, ex, from) {
+  permDialog(p, ex, from, src) {
     return new Promise((res) => {
       const key = appKeyOf(p.name, p.pub), parent = p.parent ? Apps.reg[p.parent] : null, slot = parent && parent.slots && parent.slots[p.slot];
       const same = Apps.list().filter((r) => r.name === p.name && r.key !== key);
@@ -174,6 +178,7 @@ Object.assign(UI, {
       if (same.length) warn.push(t('sameNameWarn', { name: p.name }));
       if (ex) { const c = cmpVer(p.version, ex.version); warn.push(c > 0 ? t('updateFrom', { a: ex.version, b: p.version }) : c < 0 ? t('downgradeWarn', { a: ex.version, b: p.version }) : t('reinstallSame', { v: p.version })); }
       if (from !== 'builtin' && !ex) warn.push(t('thirdPartyWarn'));
+      if (src) warn.push(t('fromUrlWarn', { h: hostOf(src) }));
       const added = ex ? p.permissions.filter((x) => !ex.permissions.includes(x)) : [];
       const perms = p.permissions.map((x) => {
         const capped = p.parent && (!slot || !slot.allow.includes(x)), on = ex ? ex.grants.includes(x) || added.includes(x) : true;
@@ -204,6 +209,27 @@ Object.assign(UI, {
         } catch (e) { toast(t('badAppFile', { name: f.name, e: errMsg(e) }), 'bad'); }
       }
     }, '.dapp,' + APP_MIME + ',application/json');
+  },
+  urlDialog() {
+    const m = modal({
+      title: '🔗 ' + t('installFromUrl'),
+      body: `<div class="small muted">${md(t('installFromUrlHint'))}</div>
+        <input class="inp" id="appUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://…/app.dapp" style="margin-top:10px">
+        <div class="prog hidden" style="margin-top:8px"><i></i></div><div class="small bad" id="appUrlErr" style="margin-top:6px"></div>`,
+      foot: `<button class="btn ghost" data-x>${t('cancel')}</button><button class="btn pri" data-ok>${t('next')}</button>`,
+    });
+    const inp = m.el.querySelector('#appUrl'), ok = m.el.querySelector('[data-ok]'), pg = m.el.querySelector('.prog'), er = m.el.querySelector('#appUrlErr');
+    const go = async () => {
+      const u = inp.value.trim(); if (!u) return;
+      ok.disabled = true; er.textContent = ''; pg.classList.remove('hidden'); pg.firstChild.style.width = '0';
+      try {
+        const p = await Apps.fetchUrl(u, (x) => { pg.firstChild.style.width = Math.round(x * 100) + '%'; });
+        m.close(true);
+        await this.installAndOpen(p, 'url', Apps.srcUrls(u)[0]);
+      } catch (e) { er.textContent = errText(e); } finally { ok.disabled = false; pg.classList.add('hidden'); }
+    };
+    ok.onclick = go; inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    setTimeout(() => inp.focus(), 50);
   },
   async shareFile(file, title, body, b) {
     const { att } = await prepareAttachment(file, b);
@@ -242,6 +268,16 @@ Object.assign(UI, {
     switch (a) {
       case 'appTab': this.appTab = el.dataset.tab; this.renderAppCenter(); return true;
       case 'appFromFile': this.fromFile(); return true;
+      case 'appFromUrl': this.urlDialog(); return true;
+      case 'appCheckSrc': {
+        el.disabled = true;
+        try {
+          const p = await Apps.checkSrc(key);
+          if (!p) toast(t('appUpToDate'), 'ok');
+          else { this.appTab = 'offers'; await this.installPkg(p, 'url', Apps.reg[key].src); }
+        } catch (e) { toast(t('appSrcErr', { e: errText(e) }), 'bad'); } finally { el.disabled = false; this.renderAll(); }
+        return true;
+      }
       case 'appReload': this.appErr = null; Apps.unmount(); this.renderAppPane(); return true;
       case 'appClose': { const ch = this.v.chain || []; location.hash = ch.length > 1 ? '#/a/' + ch.slice(0, -1).join('/') : '#/apps'; return true; }
       case 'appStop': Apps.unmount(); this.renderAll(); return true;
@@ -274,7 +310,7 @@ Object.assign(UI, {
       }
       case 'offerInstall': {
         const o = Apps.offers.find((x) => x.key === key); if (!o) return true;
-        try { const b = await Blobs.getBytes(o.h); if (!b) throw new Error('pkgMissing'); await this.installAndOpen(await Apps.parse(b), 'offer'); } catch (e) { toast(errMsg(e), 'bad'); }
+        try { const b = await Blobs.getBytes(o.h); if (!b) throw new Error('pkgMissing'); await this.installAndOpen(await Apps.parse(b), 'offer', o.src); } catch (e) { toast(errMsg(e), 'bad'); }
         return true;
       }
       case 'offerDrop': await Apps.dropOffer(key); this.renderAll(); return true;

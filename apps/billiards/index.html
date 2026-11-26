@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Billiards</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font-family:var(--font,system-ui,sans-serif);background:var(--bg,#0f1115);color:var(--tx,#e8e8ea);font-size:14px;-webkit-user-select:none;user-select:none;overflow:hidden}
+#app{display:flex;flex-direction:column;height:100%}
+.top{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line,#2a2e38);flex-wrap:wrap;min-height:44px}
+.grow{flex:1;min-width:0}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:2px 8px;border-radius:7px;background:var(--panel2,#1d2029);border:1px solid var(--line,#2a2e38);color:var(--tx2,#aaa);white-space:nowrap}
+.tag.ac{color:var(--ac,#f6b93b)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 16px;border-radius:10px;border:1px solid var(--line2,#363b47);background:var(--panel2,#1d2029);color:inherit;cursor:pointer;font:inherit;white-space:nowrap}
+.btn:hover:not(:disabled){border-color:var(--ac,#f6b93b)}
+.btn.pri{background:var(--ac,#f6b93b);border-color:transparent;color:#1a1300;font-weight:700}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px}
+.pl{display:flex;align-items:center;justify-content:center;gap:8px;padding:6px 10px;flex-wrap:wrap;min-height:44px;background:color-mix(in srgb,#145a3a 30%,var(--bg,#0f1115))}
+.pc{display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:12px;background:rgba(0,0,0,.35);border:2px solid transparent;min-width:0;max-width:100%;flex-wrap:wrap}
+.pc.turn{border-color:var(--ac,#f6b93b);box-shadow:0 0 0 3px color-mix(in srgb,var(--ac,#f6b93b) 30%,transparent)}
+.vs{color:var(--tx3,#888);font-size:12px;font-weight:700}
+.nm{font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px}
+.gl{font-size:11.5px;color:#ffe9a8;white-space:nowrap}
+.mbs{display:flex;gap:2px;flex-wrap:wrap}
+.mb{width:15px;height:15px;border-radius:50%;display:grid;place-items:center;font-size:8.5px;font-weight:800;color:#111;flex:none;box-shadow:inset -2px -2px 3px rgba(0,0,0,.35)}
+.mb i{font-style:normal;background:#fff;border-radius:50%;width:9px;height:9px;line-height:9px;text-align:center;display:block}
+.av{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:800;color:#1a1300;flex:none}
+.timer{font-variant-numeric:tabular-nums;font-size:11px;color:#ffe9a8}
+.felt{flex:1;min-height:0;position:relative;background:radial-gradient(ellipse at center,color-mix(in srgb,#1f7a4d 40%,var(--bg,#0f1115)) 0%,color-mix(in srgb,#145a3a 25%,var(--bg,#0f1115)) 60%,var(--bg,#0f1115) 100%);overflow:hidden}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.banner{position:absolute;left:50%;top:10px;transform:translateX(-50%);max-width:calc(100% - 20px);background:rgba(10,12,16,.82);border:1px solid rgba(255,255,255,.14);color:#fff;padding:7px 14px;border-radius:10px;font-size:13px;font-weight:600;text-align:center;pointer-events:none;z-index:3;transition:opacity .3s}
+.banner.bad{border-color:#ef5b5b;color:#ffd2d2}.banner.good{border-color:#3ecf8e;color:#d4ffe9}
+.center{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:2}
+.cbox{background:rgba(10,12,16,.78);border-radius:12px;padding:12px 18px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;color:#f2f2f2}
+.msg{font-size:15px;font-weight:600}
+.sub{font-size:12.5px;opacity:.85}
+.prog{width:220px;height:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden}.prog i{display:block;height:100%;background:var(--ac,#f6b93b);transition:width .3s}
+.hint{font-size:12.5px;color:var(--tx3,#888);text-align:center;padding:4px 10px 0;min-height:21px}
+.bar{display:flex;align-items:center;justify-content:center;gap:14px;padding:6px 10px 10px;flex-wrap:wrap;min-height:62px}
+.spinw{display:flex;align-items:center;gap:6px;cursor:pointer}
+#spc{width:46px;height:46px;touch-action:none}
+.pow{display:flex;align-items:center;gap:8px}
+.pow input{width:clamp(120px,28vw,240px);accent-color:var(--ac,#f6b93b)}
+.pow b{font-variant-numeric:tabular-nums;min-width:26px;text-align:right}
+.lbl{font-size:12px;color:var(--tx2,#aaa)}
+.ov{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.35);z-index:5;padding:14px}
+.box{background:var(--panel,#181b22);border:1px solid var(--line,#2a2e38);border-radius:var(--r,14px);padding:16px 18px;max-width:620px;width:100%;max-height:100%;overflow:auto;color:var(--tx,#e8e8ea)}
+.box h3{margin:0 0 10px;font-size:17px}
+.muted{color:var(--tx3,#888)}.small{font-size:12.5px}
+table{width:100%;border-collapse:collapse;margin:8px 0}
+td,th{padding:6px;border-top:1px solid var(--line,#2a2e38);text-align:left;font-size:13px;vertical-align:middle}
+th{border-top:0;color:var(--tx3,#888);font-weight:600}
+td.num{font-variant-numeric:tabular-nums;text-align:right}
+.pos{color:var(--ok,#3ecf8e)}.neg{color:var(--bad,#ef5b5b)}
+.row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center}
+.rules{font-size:13px;line-height:1.65;color:var(--tx2,#bbb)}
+.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--panel,#181b22);border:1px solid var(--line2,#363b47);padding:9px 14px;border-radius:10px;font-size:13px;z-index:9}
+@media (max-width:600px){.top{padding:6px 8px;gap:6px}.pl{gap:4px;padding:4px 6px}.pc{padding:3px 6px;gap:4px}.nm{max-width:70px}.mb{width:13px;height:13px}.bar{gap:8px;padding:4px 6px 8px}.btn{padding:0 12px}.vs{display:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top" id="top"></div>
+  <div class="pl" id="pl"></div>
+  <div class="felt" id="felt"><canvas id="cv"></canvas><div class="banner" id="banner" style="opacity:0"></div><div id="center"></div><div id="ovl"></div></div>
+  <div class="hint" id="hint"></div>
+  <div class="bar" id="bar">
+    <div class="spinw" title=""><canvas id="spc"></canvas><span class="lbl" id="spl"></span></div>
+    <div class="pow"><span class="lbl" id="pwl"></span><input type="range" id="pw" min="1" max="100" value="40"><b id="pwv">40</b></div>
+    <button class="btn pri" id="shoot"></button>
+  </div>
+</div>
+<script>
+/*@include _lib/tablekit.js*/
+/*@include billiards/pool.js*/
+/*@include billiards/ui.js*/
+</script>
+</body>
+</html>

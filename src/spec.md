@@ -159,10 +159,13 @@ Reserved for future use: `edit`, `poll`, `vote`, `report`, `link`, `key`.
 ```
 
 - `s` = exact blob byte length. `iw`/`ih` optional (images).
-- `app` (optional, `.dapp` files): `{k: app key, v: version, p?: parent key}` copied
-  from the package when it is attached. It is an untrusted hint that lets
-  clients show "installed / update / older" without downloading. The package
-  itself is still verified (§17.1) when fetched.
+- `app` (optional, `.dapp` files): `{k: app key, v: version, p?: parent key,
+  t: title, d?: description, i?: icon}` copied from the package when it is
+  attached (`t`/`d` keep the package's locale map, each text ≤ 60 / ≤ 160
+  chars). It is an untrusted hint that lets clients show the app's name and
+  "installed / update / older" without downloading. The package itself is
+  still verified (§17.1) when fetched. Clients name such attachments
+  `<name>-<version>.dapp`, and show the title rather than the file name.
 - Reference client limits: ≤ 5 MiB per blob, ≤ 10 MiB per event, ≤ 10 blobs.
 - Images are re-encoded client-side (WebP/JPEG, ≤1600 px) which also strips
   EXIF/GPS metadata. Only `image/{webp,jpeg,png,gif,avif}` are shown inline;
@@ -529,7 +532,11 @@ JSON, ≤ 4 MiB:
   (integers ≤ 9999); `api` is the platform API level (currently 1). Clients
   MUST refuse packages with a higher `api` than they implement.
 - `title`/`desc` are strings or locale → string maps; `icon` is ≤ 8 chars
-  (an emoji); `html` is a complete HTML document, ≤ 3 MB.
+  (an emoji); `html` is a complete HTML document, ≤ 3 MB. Clients accept a
+  plain string, but published apps SHOULD give every UI language (`en`,
+  `zh-CN`, `zh-TW`) for `title` (≤ 80), `desc` (≤ 600) and each mode's
+  `title` (≤ 30) and `desc` (≤ 200); `build/pack-app.mjs` refuses packages
+  that miss one.
 - **App key** = `name + "." + pub[0..20]`. The key identifies the app.
   Same name with another publisher is a different app.
 - `parent` (optional) is the key of the app this one installs *into*, and
@@ -560,6 +567,14 @@ JSON, ≤ 4 MiB:
   attachment hint `app`, §4.1), shows the highest version, and marks updates of
   installed apps in the App Center. Installing or updating still needs a click
   and the permission dialog.
+- **URL**: the user MAY install a package from an `https` link (plain `http`
+  only for `localhost`). GitHub file pages `github.com/<o>/<r>/blob/<ref>/<path>`
+  are fetched from `raw.githubusercontent.com`, then
+  `cdn.jsdelivr.net/gh/<o>/<r>@<ref>/<path>`. The download is anonymous
+  (no credentials, no referrer), ≤ 4 MiB, and verified like any package. The
+  client remembers the link as the app's source (`src`) and re-fetches it at most
+  once a day; a newer package with the same app key becomes an offer (see Packs),
+  never an automatic install. A link that serves another app key is an error.
 - **Built-in apps** are part of the platform core (`apps` in §19; older files:
   a JSON array in `script#dandelion-apps`). They are installed
   or updated at start-up with their requested permissions. Uninstalling a
@@ -814,6 +829,14 @@ group, so no player, the host included, can see or arrange the deck.
    between players (sharing hands over another channel) cannot be prevented by
    cryptography. Turn timers are local: a player who runs out of time is put on
    autoplay.
+7. **No hidden information**: an engine with `N = 0` (e.g. bowling, where every
+   client re-simulates every roll) skips the shuffle and the keys. Its seed is
+   `H(["tk/v1/nodeck", room, hand])`, public and predictable, so such games
+   must not depend on it for fairness. The audit then only exchanges `a` and
+   replays the log.
+8. **Pacing** (reference tablekit): bots wait `botDelay` (ms, or a function of
+   the state); a game may also `hold` bot and autoplay moves while the previous
+   move is still animating. Both are local and not part of the protocol.
 
 ## 18. Upgrading from Dandelion BBS 1.x
 

@@ -7,8 +7,9 @@
    Bots are seats run by the host; hands with bots are for fun and are flagged by the platform.
 
    Engine contract (all synchronous and deterministic, G is plain data):
-     init({mode, n, hand, carry}) -> G  with G.N = deck size
-     dealt(G, seed)                     deck is final; seed = public hex randomness
+     init({mode, n, hand, carry}) -> G  with G.N = deck size (0 = no hidden cards: no shuffle, no keys)
+     dealt(G, seed)                     deck is final; seed = public hex randomness (with N = 0 it is only
+                                        derived from the room and hand, so it is not unpredictable)
      G.rv = [[pos, seat|-1], ...]       grow-only list of reveals asked for so far (to a seat, or -1 to all)
      turn(G)  -> [seat, ...]            seats expected to act
      apply(G, seat, a, X)               validate (throw Error) THEN mutate; X.pub(pos) -> card|null
@@ -16,6 +17,10 @@
      shows(G, seat, a) -> [pos]         positions the action reveals with the actor's own key (default a.cs)
      bot(G, seat, X)   -> action        X.mine(pos) -> card known to this client
      auto(G, seat, X)  -> action|null   forced moves done without asking (e.g. pass when nothing fits) */
+/* Options besides engine: onChange(K), turnMs (idle time before autoplay), names,
+     botDelay  ms (or (G, seat) -> ms) a bot waits before acting
+     hold(G, seat) -> ms   >0 postpones a bot or autoplay move (e.g. while the last move is still animating);
+                           asked again after that many ms */
 const TK = (() => {
   'use strict';
   const L = (1n << 252n) + 27742317777372353535851937790883648493n;
@@ -97,6 +102,7 @@ const TK = (() => {
         K.seats = a.seats.slice(); K.info = { mode: a.mode, carry: a.carry || null, bots: K.seats.some(isBot) };
         K.G = E.init({ mode: a.mode, n: K.seats.length, hand: K.hand, carry: a.carry || null });
         K.N = K.G.N; K.keys = Array.from({ length: K.N }, () => keyArr(K.seats.length)); K.pub = []; K.mine = [];
+        if (!K.N) { K.base = []; K.baseIdx = new Map(); K.D = [[]]; K.P2 = []; K.F = []; K.stage = 'play'; E.dealt(K.G, await seedOf()); return; }
         K.base = await dapp.crypto.ecPoints('tk/v1/' + K.N, K.N); K.baseIdx = new Map(K.base.map((p, i) => [p, i]));
         K.D = [K.base]; K.P2 = []; K.stage = 'p1'; K.next = 0;
         return;
@@ -109,7 +115,7 @@ const TK = (() => {
         if (K.stage !== a.k || K.next !== f || !okPts(a.d)) throw new Error('badPass');
         if (a.k === 'p1') { K.D.push(a.d); if (++K.next === K.seats.length) { K.stage = 'p2'; K.next = 0; } return; }
         K.P2.push(a.d);
-        if (++K.next === K.seats.length) { K.F = a.d; K.stage = 'play'; E.dealt(K.G, await dapp.crypto.hash(K.F)); }
+        if (++K.next === K.seats.length) { K.F = a.d; K.stage = 'play'; E.dealt(K.G, await seedOf()); }
         return;
       }
       if (a.k === 'keys') {
@@ -254,6 +260,8 @@ const TK = (() => {
 
     /* ----- driving: crypto passes, key releases, bots, forced moves, audit ----- */
     let driving = false, again = false;
+    const seedOf = () => dapp.crypto.hash(K.N ? K.F : ['tk/v1/nodeck', K.room, K.hand]);
+    let holdT = 0;
     async function drive() {
       if (driving) { again = true; return; }
       driving = true;
@@ -298,7 +306,9 @@ const TK = (() => {
           if (!readyToAct(si)) continue;
           let a = E.auto ? E.auto(K.G, si, X) : null;
           if (!a && (isBot(K.seats[si]) || (K.seats[si] === K.me && K.auto))) {
-            if (isBot(K.seats[si])) await sleep(opt.botDelay ?? 700);
+            const w = opt.hold ? opt.hold(K.G, si) : 0;
+            if (w > 0) { if (!holdT) holdT = setTimeout(() => { holdT = 0; drive(); }, w); continue; }
+            if (isBot(K.seats[si])) await sleep(typeof opt.botDelay === 'function' ? opt.botDelay(K.G, si) : opt.botDelay ?? 700);
             if (!K.G || K.stage !== 'play' || !E.turn(K.G).includes(si)) continue;
             a = E.bot(K.G, si, X);
           }
@@ -309,6 +319,7 @@ const TK = (() => {
       if (K.stage === 'void') { if (!K.result) finish(); return; }
       if (K.stage === 'audit') {
         for (const si of mine) {
+          if (!K.sec[si] && !K.N) K.sec[si] = { a: rnd(), b: [] };
           if (K.audit[si] || K.sentKeys.has('audit:' + si) || !K.sec[si]) continue;
           if (K.seats[si] === K.me && pendingMine()) continue;
           K.sentKeys.add('audit:' + si);
@@ -327,12 +338,12 @@ const TK = (() => {
     async function verify() {
       const n = K.seats.length;
       try {
-        for (let j = 0; j < n; j++) {
+        if (K.N) for (let j = 0; j < n; j++) {
           const a = B(K.audit[j].a);
           const back = await mul(K.D[j + 1], H(inv(a)));
           if (back.slice().sort().join() !== K.D[j].slice().sort().join()) throw blame(j, 'shuffle');
         }
-        for (let j = 0; j < n; j++) {
+        if (K.N) for (let j = 0; j < n; j++) {
           const ai = inv(B(K.audit[j].a)), prev = j ? K.P2[j - 1] : K.D[n];
           const chk = await mulEach(prev, K.audit[j].b.map((b) => H((ai * B(b)) % L)));
           if (chk.join() !== K.P2[j].join()) throw blame(j, 'rekey');
@@ -345,7 +356,7 @@ const TK = (() => {
         K.full = ids;
         if (K.stage !== 'void') {
           const st = K.log.find((e) => e.a.k === 'start').a, G = E.init({ mode: st.mode, n, hand: K.hand, carry: st.carry || null });
-          E.dealt(G, await dapp.crypto.hash(K.F));
+          E.dealt(G, await seedOf());
           const FX = { pub: (c) => ids[c], mine: (c) => ids[c], strict: true, seats: () => K.seats };
           for (const e of K.log) {
             if (e.f < 0 || ['p1', 'p2', 'keys', 'audit'].includes(e.a.k)) continue;

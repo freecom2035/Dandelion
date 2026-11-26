@@ -250,6 +250,8 @@ const attestDigest = (key, stmt) => sha256(utf8('dandelion-app-attest/v1\n' + ke
 const cmpVer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
 const isAppAtt = (a) => !!a && typeof a.n === 'string' && (/\.dapp$/i.test(a.n) || a.m === APP_MIME);
 const isPlatformAtt = (a) => !!a && typeof a.n === 'string' && /^dandelion[\w.-]*\.html?$/i.test(a.n);
+const locMap = (v, n) => (typeof v === 'string' ? str(v, n) : v && typeof v === 'object' && !Array.isArray(v)
+  ? Object.fromEntries(Object.entries(v).filter(([l, s]) => /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(l) && typeof s === 'string').slice(0, 8).map(([l, s]) => [l, str(s, n)])) : '');
 const locText = (v, n = 200) => (typeof v === 'string' ? v : v && typeof v === 'object' ? str(v[App.lang] ?? v[App.lang.split('-')[0]] ?? v.en ?? Object.values(v)[0], n) : '').slice(0, n);
 function checkPackage(p) {
   const bad = 'badPackage';
@@ -733,7 +735,9 @@ const Blobs = {
         return b;
       }
       const srcs = Net.blobSources(hints); if (!srcs.length) throw new Error('nopeer');
-      const buf = new Uint8Array(size), n = Math.ceil(size / C.CHUNK), done = new Set(), taken = new Set(), bad = new Set();
+      /* without NKN the chunks travel over Nostr: messages hold at most Nos.MAX characters, and relays drop
+         some replies, so a lost chunk is retried sooner */
+      const nk = Net.ready(), CH = nk ? C.CHUNK : 24576, wait = nk ? 30000 : 10000, buf = new Uint8Array(size), n = Math.ceil(size / CH), done = new Set(), taken = new Set(), bad = new Set();
       let got = 0, rr = 0;
       const next = () => { for (let i = 0; i < n; i++) if (!done.has(i) && !taken.has(i)) { taken.add(i); return i; } return -1; };
       const worker = async () => {
@@ -742,9 +746,9 @@ const Blobs = {
           let ok = false, busy = 0;
           for (let a = 0; a < 8 && !ok; a++) {
             const live = srcs.filter((s) => !bad.has(s)); if (!live.length) break;
-            const src = live[rr++ % live.length], o = i * C.CHUNK, l = Math.min(C.CHUNK, size - o);
+            const src = live[rr++ % live.length], o = i * CH, l = Math.min(CH, size - o);
             try {
-              const r = await Net.req(src, { t: 'bget', h, o, l }, 30000);
+              const r = await Net.req(src, { t: 'bget', h, o, l }, wait);
               if (r.t === 'err' && r.e === 'busy') { if (++busy <= 6) a--; await sleep(1500 + Math.random() * 1500); continue; }
               if (r.t === 'bno' || r.t !== 'bdat' || r.h !== h || r.o !== o || r.s !== size || typeof r.d !== 'string') { bad.add(src); continue; }
               const d = unb64(r.d); if (d.length !== l) { bad.add(src); continue; }

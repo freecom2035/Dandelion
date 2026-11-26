@@ -1,0 +1,18 @@
+{
+  "name": "bowling",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "🎳",
+  "title": { "en": "Bowling", "zh-CN": "保龄球", "zh-TW": "保齡球" },
+  "desc": {
+    "en": "Ten-pin bowling for 1–6 players: pick your line, add hook, time your power and watch the pins fly. Every roll is a deterministic physics simulation re-run and checked by every player.",
+    "zh-CN": "十瓶保龄球，1–6 人同桌：选站位、调弧线、掐准力度，看球瓶四散飞出。每一球都是确定性物理模拟，所有玩家的客户端各自重算核验。",
+    "zh-TW": "十瓶保齡球，1–6 人同桌：選站位、調弧線、掐準力度，看球瓶四散飛出。每一球都是確定性物理模擬，所有玩家的客戶端各自重算核驗。"
+  },
+  "parent": "@games",
+  "slot": "game",
+  "permissions": ["storage", "identity", "social", "rooms"],
+  "modes": {
+    "ten": { "title": { "en": "Ten-pin", "zh-CN": "十瓶保龄球", "zh-TW": "十瓶保齡球" }, "desc": { "en": "1–6 players · 10 frames", "zh-CN": "1–6 人 · 10 格", "zh-TW": "1–6 人 · 10 格" }, "seats": 6, "min": 1 }
+  }
+}

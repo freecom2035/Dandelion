@@ -1,0 +1,18 @@
+{
+  "name": "billiards",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "🎱",
+  "title": { "en": "Billiards", "zh-CN": "台球", "zh-TW": "撞球" },
+  "desc": {
+    "en": "Chinese 8-ball pool for two: break, pick solids or stripes, call your pocket and sink the 8. Real-time ball physics that every player re-simulates shot by shot, a rack shuffled by mental poker, and every frame audited by both sides.",
+    "zh-CN": "两人中式八球：开球、分全色花色、指定袋口打黑八。真实物理碰撞，每一杆都由双方客户端逐帧复算；摆球顺序用心理扑克洗牌，谁也做不了手脚，每局结束全员核验。",
+    "zh-TW": "兩人中式八球：開球、分全色花色、指定袋口打黑八。真實物理碰撞，每一桿都由雙方客戶端逐幀複算；擺球順序用心理撲克洗牌，誰也做不了手腳，每局結束全員核驗。"
+  },
+  "parent": "@games",
+  "slot": "game",
+  "permissions": ["storage", "identity", "social", "rooms"],
+  "modes": {
+    "cn8": { "title": { "en": "Chinese 8-Ball", "zh-CN": "中式八球", "zh-TW": "中式八球" }, "desc": { "en": "2 players · solids vs stripes · call the pocket for the 8", "zh-CN": "2 人 · 全色对花色 · 指定袋口打黑八", "zh-TW": "2 人 · 全色對花色 · 指定袋口打黑八" }, "seats": 2, "min": 2 }
+  }
+}

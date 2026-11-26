@@ -1,13 +1,31 @@
 /* Signs apps/<name>/{manifest.json,index.html} into apps/dist/<name>.dapp (§17.1–17.2).
    The publisher key lives in build/publisher.key (git-ignored, generated on first run). Keep it secret:
    whoever holds it can publish updates that installed clients accept as the same app.
-   Usage: node build/pack-app.mjs [name ...]   (default: every app under apps/) */
+   Usage: node build/pack-app.mjs [--check] [name ...]   (default: every app under apps/; --check only validates manifest texts) */
 import fs from 'node:fs';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 
 const root = new URL('../', import.meta.url);
 const read = (p) => fs.readFileSync(new URL(p, root), 'utf8');
+const check = process.argv.includes('--check'), args = process.argv.slice(2).filter((a) => a !== '--check');
+const all = fs.readdirSync(new URL('apps/', root)).filter((d) => fs.existsSync(new URL(`apps/${d}/manifest.json`, root)));
+const names = args.length ? args : all;
+/* every user-visible text ships in each UI language */
+const LANGS = ['en', 'zh-CN', 'zh-TW'];
+function checkText(name, man) {
+  const bad = [];
+  const need = (where, v, max) => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) { bad.push(`${where}: needs { ${LANGS.join(', ')} }`); return; }
+    for (const l of LANGS) if (typeof v[l] !== 'string' || !v[l].trim()) bad.push(`${where}.${l} missing`); else if (v[l].length > max) bad.push(`${where}.${l} longer than ${max}`);
+  };
+  need('title', man.title, 80); need('desc', man.desc, 600);
+  for (const [k, m] of Object.entries(man.modes || {})) { need(`modes.${k}.title`, m.title, 30); need(`modes.${k}.desc`, m.desc, 200); }
+  if (bad.length) throw new Error(`apps/${name}/manifest.json:\n  ` + bad.join('\n  '));
+}
+for (const name of names) checkText(name, JSON.parse(read(`apps/${name}/manifest.json`)));
+if (check) { console.log('manifest texts ok:', names.join(', ')); process.exit(0); }
+
 const ctx = {
   console, crypto: globalThis.crypto, TextEncoder, TextDecoder, setTimeout, clearTimeout, setInterval, btoa, atob, URL, Blob,
   BigInt, Math, JSON, Date, Promise, Uint8Array, Int32Array, Object, Array, Number, String, Error, Map, Set,
@@ -27,8 +45,6 @@ else { seed = crypto.randomBytes(32).toString('hex'); fs.writeFileSync(keyFile, 
 if (!/^[0-9a-f]{64}$/.test(seed)) throw new Error('build/publisher.key must hold 64 hex chars');
 const pub = T.hex(T.nacl.sign.keyPair.fromSeed(T.unhex(seed)).publicKey);
 
-const all = fs.readdirSync(new URL('apps/', root)).filter((d) => fs.existsSync(new URL(`apps/${d}/manifest.json`, root)));
-const names = process.argv.slice(2).length ? process.argv.slice(2) : all;
 fs.mkdirSync(new URL('apps/dist/', root), { recursive: true });
 for (const name of names) {
   const man = JSON.parse(read(`apps/${name}/manifest.json`));

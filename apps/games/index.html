@@ -97,6 +97,7 @@ const gameOf = (k) => games.find((g) => g.key === k);
 const tables = () => games.filter((g) => g.modes && Object.keys(g.modes).length);
 function toast(m) { let el = $('.toast'); if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); } el.textContent = m; el.style.display = ''; clearTimeout(toastT); toastT = setTimeout(() => { el.style.display = 'none'; }, 2800); }
 
+const seatsOf = (m) => (m.min && m.min < m.seats ? m.min + '–' + m.seats : m.seats);
 async function loadGames() { try { games = await dapp.children.list(); } catch (e) { games = []; } }
 async function loadRooms() { try { rooms = await dapp.table.list(); } catch (e) { rooms = []; } }
 async function loadTable() { table = await dapp.table.get().catch(() => null); }
@@ -129,7 +130,7 @@ function renderGames() {
     $('#find').onclick = () => dapp.platform.openApps('games');
     return;
   }
-  $('#list').innerHTML = `<div class="grid">${games.map((g) => `<button class="g" data-k="${esc(g.key)}"><div class="ic">${esc(g.icon || '🎲')}</div><b>${esc(g.title)}</b><div class="d">${esc(g.desc)}</div>${g.modes && Object.keys(g.modes).length ? `<div class="ms">${Object.values(g.modes).map((m) => `<span class="tag">${esc(m.title)} · ${esc(tr('seatsN', { n: m.seats }))}</span>`).join('')}</div>` : ''}<div class="v">${esc(tr('v', { v: g.version }))}</div></button>`).join('')}</div>`;
+  $('#list').innerHTML = `<div class="grid">${games.map((g) => `<button class="g" data-k="${esc(g.key)}"><div class="ic">${esc(g.icon || '🎲')}</div><b>${esc(g.title)}</b><div class="d">${esc(g.desc)}</div>${g.modes && Object.keys(g.modes).length ? `<div class="ms">${Object.values(g.modes).map((m) => `<span class="tag">${esc(m.title)} · ${esc(tr('seatsN', { n: seatsOf(m) }))}</span>`).join('')}</div>` : ''}<div class="v">${esc(tr('v', { v: g.version }))}</div></button>`).join('')}</div>`;
 }
 function render() { renderStatic(); renderBanner(); renderRooms(); renderGames(); }
 
@@ -158,7 +159,7 @@ function createDialog() {
     const ms = g.modes;
     d.querySelector('.in').innerHTML = `<h3>${esc(tr('cTitle'))}</h3>
       <div class="f"><label>${esc(tr('cGame'))}</label><select id="cg">${gs.map((x) => `<option value="${esc(x.key)}" ${x.key === g.key ? 'selected' : ''}>${esc(x.icon || '🎲')} ${esc(x.title)}</option>`).join('')}</select></div>
-      <div class="f"><label>${esc(tr('cMode'))}</label><div class="modes">${Object.entries(ms).map(([k, m]) => `<button data-m="${esc(k)}" class="${k === mode ? 'on' : ''}"><b>${esc(m.title)}</b><small>${esc(m.desc || tr('seatsN', { n: m.seats }))}</small></button>`).join('')}</div></div>
+      <div class="f"><label>${esc(tr('cMode'))}</label><div class="modes">${Object.entries(ms).map(([k, m]) => `<button data-m="${esc(k)}" class="${k === mode ? 'on' : ''}"><b>${esc(m.title)}</b><small>${esc(m.desc || tr('seatsN', { n: seatsOf(m) }))}</small></button>`).join('')}</div></div>
       <div class="f"><label>${esc(tr('cName'))}</label><input id="cn" maxlength="40" placeholder="${esc(tr('cNamePh'))}"></div>
       <label class="chk"><input type="checkbox" id="cv" checked> ${esc(tr('cPublic'))}</label>
       <label class="chk"><input type="checkbox" id="cl"> ${esc(tr('cLock'))}</label>

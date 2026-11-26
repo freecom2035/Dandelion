@@ -21,14 +21,14 @@ const coreOfHtml = (html) => { const m = /<script[^>]*id="dandelion-core"[^>]*>(
 const Upd = {
   GH: ['https://cdn.jsdelivr.net/gh/freecom2035/Dandelion@main/', 'https://raw.githubusercontent.com/freecom2035/Dandelion/main/'],
   PEERS_MIN: 3, AUTO_DAY: 3, KEEP: 2,
-  cur: null, seen: new Map(), bad: new Set(), have: new Set(), gh: null, ghAt: 0, ghErr: '', dl: { day: '', n: 0 },
+  cur: null, seen: new Map(), bad: new Set(), skip: new Set(), have: new Set(), gh: null, ghAt: 0, ghErr: '', dl: { day: '', n: 0 },
   raw: null, rawT: 0, saveT: 0, told: new Set(), prev: null,
 
   async init() {
     const B = window.DL_BOOT;
     this.cur = { version: B ? B.pkg.version : C.APP.split('/')[1], h: B ? B.h : '', size: 0, src: B ? B.src : 'dev', base: B ? B.base : '' };
     const st = await kvGet('coreSeen', null);
-    this.bad = new Set(await kvGet('coreBad', [])); this.ghAt = await kvGet('coreGhAt', 0); this.dl = await kvGet('coreDl', { day: '', n: 0 });
+    this.bad = new Set(await kvGet('coreBad', [])); this.skip = new Set(await kvGet('coreSkip', [])); this.ghAt = await kvGet('coreGhAt', 0); this.dl = await kvGet('coreDl', { day: '', n: 0 });
     if (st && Array.isArray(st.seen)) for (const x of st.seen) this.seen.set(x.h, { ...x, peers: new Map(x.peers || []), st: '' });
     if (st && st.gh) this.gh = st.gh;
     try {
@@ -87,7 +87,8 @@ const Upd = {
   newer() { return [...this.seen.values()].filter((e) => e.h !== this.cur.h && !this.bad.has(e.h) && cmpVer(e.v, this.cur.version) > 0).sort((a, b) => cmpVer(b.v, a.v) || this.score(b) - this.score(a)); },
   score(e) { return (e.gh ? 1000 : 0) + this.friends(e).length * 100 + e.peers.size; },
   vouched(e) { return !!e.gh || this.friends(e).length > 0 || e.peers.size >= this.PEERS_MIN; },
-  ready() { return this.newer().find((e) => e.st === 'ready') || null; },
+  ready() { return this.newer().find((e) => e.st === 'ready' && !this.skip.has(e.h)) || null; },
+  async setSkip(h, on) { if (on) this.skip.add(h); else this.skip.delete(h); await kvSet('coreSkip', [...this.skip].slice(-30)); },
   dirty() { clearTimeout(this.saveT); this.saveT = setTimeout(() => this.save(), 3000); this.refresh(); },
   refresh(force) { UI.schedule(); const b = $('#coreBox'); if (b && (force || !b.contains(document.activeElement))) setHTML(b, this.html()); },
   async save() {
@@ -104,7 +105,7 @@ const Upd = {
     if (!App.settings.updAuto) return;
     const day = new Date().toISOString().slice(0, 10); if (this.dl.day !== day) this.dl = { day, n: 0 };
     if (this.dl.n >= this.AUTO_DAY) return;
-    const e = this.newer().find((x) => !x.st && this.vouched(x) && !(x.next > Date.now()));
+    const e = this.newer().find((x) => !x.st && !this.skip.has(x.h) && this.vouched(x) && !(x.next > Date.now()));
     if (e) { this.dl.n++; kvSet('coreDl', this.dl); await this.download(e).catch(() => {}); }
   },
   async ghFetch(file, as) {
@@ -163,7 +164,7 @@ const Upd = {
     let e = this.seen.get(h);
     if (!e || e.v !== p.version || e.s !== b.length) { this.seen.delete(h); e = this.entry(h, p.version, b.length); }
     e.st = 'ready'; if (via) e.via = via; this.dirty();
-    if (!this.told.has(h) && cmpVer(p.version, this.cur.version) > 0) { this.told.add(h); toast(t('coreReady', { v: p.version }), 'ok'); }
+    if (!this.told.has(h) && !this.skip.has(h) && cmpVer(p.version, this.cur.version) > 0) { this.told.add(h); toast(t('coreReady', { v: p.version }), 'ok'); }
     return e;
   },
   async fromHtml(html, via) {
@@ -178,7 +179,7 @@ const Upd = {
     const act = await CoreDB.get('active');
     if (act && act.h !== h) await CoreDB.put('prev', act);
     else if (!act && this.cur.src === 'embedded') await CoreDB.del('prev');
-    await CoreDB.put('active', rec); await CoreDB.del('c:' + h);
+    await CoreDB.put('active', rec); await CoreDB.del('c:' + h); await this.setSkip(h, false);
     try { localStorage.removeItem('dandelion-boot'); } catch { /* storage off */ }
     Tabs.send({ t: 'core' });
   },
@@ -188,6 +189,7 @@ const Upd = {
   },
   async rollback() {
     const act = await CoreDB.get('active'), prev = await CoreDB.get('prev');
+    if (act) await this.setSkip(act.h, true);
     if (prev && cmpVer(prev.version, this.cur.base || '0.0.0') > 0) { await CoreDB.put('active', prev); if (act) await CoreDB.put('prev', act); }
     else { await CoreDB.del('active'); if (act) await CoreDB.put('prev', act); }
     Tabs.send({ t: 'core' });
@@ -205,9 +207,10 @@ const Upd = {
     const all = this.newer(), row = (e) => {
       const dup = all.some((x) => x !== e && x.v === e.v), fr = this.friends(e), act = e.st === 'ready' ? `<button class="btn pri sm" data-act="coreInstall" data-h="${e.h}">⬆ ${t('coreInstall')}</button>`
         : e.st === 'dl' ? `<span class="small muted"><span class="spin"></span> ${t('coreDownloading')}</span>` : `<button class="btn sm" data-act="coreDl" data-h="${e.h}">⬇ ${t('download')}</button>`;
+      const sk = this.skip.has(e.h), skipBtn = e.st === 'dl' ? '' : sk ? `<span class="tag">${t('coreSkipped')}</span>` : `<button class="btn ghost sm" data-act="coreSkip" data-h="${e.h}">${t('coreSkip')}</button>`;
       return `<div class="box2" style="margin:8px 0 0"><div class="row wrap" style="gap:6px"><b>v${esc(e.v)}</b><span class="tag mono" title="${e.h}">${e.h.slice(0, 12)}</span><span class="small muted">${fmtSize(e.s)}</span>
           ${e.gh ? `<span class="tag ac">✔ ${t('coreGh')}</span>` : ''}<span class="tag">${t('corePeers', { n: e.peers.size })}</span>${fr.length ? `<span class="tag ac">🤝 ${t('coreFriends', { n: fr.length })}</span>` : ''}
-          ${e.via ? `<span class="tag">${esc(e.via)}</span>` : ''}${dup ? `<span class="tag" style="color:var(--bad)" title="${esc(t('coreDupTip'))}">⚠ ${t('coreDup')}</span>` : ''}<span class="grow"></span>${act}</div>
+          ${e.via ? `<span class="tag">${esc(e.via)}</span>` : ''}${dup ? `<span class="tag" style="color:var(--bad)" title="${esc(t('coreDupTip'))}">⚠ ${t('coreDup')}</span>` : ''}<span class="grow"></span>${skipBtn}${act}</div>
         ${e.peers.size ? `<div class="row wrap small" style="gap:4px;margin-top:6px">${who(e)}</div>` : ''}
         ${!this.vouched(e) ? `<div class="small muted" style="margin-top:6px">⚠ ${t('coreUnvouched')}</div>` : ''}${e.err ? `<div class="small muted" style="margin-top:4px">${esc(t('coreErr', { e: errText({ message: e.err }) }))}</div>` : ''}</div>`;
     };
@@ -239,6 +242,7 @@ const Upd = {
     try {
       switch (a) {
         case 'coreInstall': await this.confirmInstall(h); break;
+        case 'coreSkip': { await this.setSkip(h, true); const e = this.seen.get(h); if (e && e.st === 'ready') { await CoreDB.del('c:' + h); this.have.delete(h); e.st = ''; } this.dirty(); break; }
         case 'coreDl': { const e = this.seen.get(h); if (e) { e.next = 0; this.download(e).catch((x) => toast(t('coreErr', { e: errText(x) }), 'bad')); } break; }
         case 'coreCheck': {
           el.disabled = true;

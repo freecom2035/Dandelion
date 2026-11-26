@@ -82,7 +82,7 @@ function authorHtml(pk, size, b) {
 }
 function fileIcon(m) { m = m || ''; return /^image\//.test(m) ? '🖼' : /^audio\//.test(m) ? '🎵' : /^video\//.test(m) ? '🎬' : /pdf/.test(m) ? '📕' : /zip|rar|7z|tar|gzip|compressed/.test(m) ? '🗜' : /^text\//.test(m) ? '📝' : '📄'; }
 const safeName = (n) => (str(n, 120).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim() || 'file');
-const errText = (e) => { const m = String((e && e.message) || e); return ({ nopeer: t('errNoPeer'), unavailable: t('errUnavailable'), hash: t('errCorrupt'), decrypt: t('errDecrypt'), offline: t('errOffline'), badCore: t('errBadCore'), needLoader: t('errNeedLoader'), sameCore: t('errSameCore') })[m] || m; };
+const errText = (e) => { const m = String((e && e.message) || e); return ({ nopeer: t('errNoPeer'), unavailable: t('errUnavailable'), hash: t('errCorrupt'), decrypt: t('errDecrypt'), offline: t('errOffline'), badCore: t('errBadCore'), needLoader: t('errNeedLoader'), sameCore: t('errSameCore'), badUrl: t('errBadUrl'), fetchFail: t('errFetchFail'), timeout: t('errTimeout'), srcOther: t('errSrcOther'), tooBig: t('errTooBig') })[m] || (/^http\d+$/.test(m) ? t('errHttp', { s: m.slice(4) }) : m); };
 const pendTag = (r) => (Store.pend.has(r.id) ? `<span class="tag pend" title="${t('pendingTip')}">⏳ ${t('pending')}</span>` : '');
 function setHTML(el, h) { if (el && el._h !== h) { el._h = h; el.innerHTML = h; return true; } return false; }
 
@@ -168,7 +168,11 @@ async function prepareAttachment(file, b) {
   if (!bytes) { if (file.size > C.MAX_FILE) throw new Error('tooBig'); bytes = new Uint8Array(await file.arrayBuffer()); }
   if (bytes.length > C.MAX_FILE) throw new Error('tooBig');
   let hint = null;
-  if (mime === APP_MIME) try { const p = await Apps.parse(bytes); hint = { k: appKeyOf(p.name, p.pub), v: p.version }; if (p.parent) hint.p = p.parent; } catch { /* not a valid package: a plain file */ }
+  if (mime === APP_MIME) try {
+    const p = await Apps.parse(bytes); hint = { k: appKeyOf(p.name, p.pub), v: p.version, t: locMap(p.title, 60) || p.name, d: locMap(p.desc, 160), i: str(p.icon, 8) };
+    if (!hint.d) delete hint.d; if (!hint.i) delete hint.i; if (p.parent) hint.p = p.parent;
+    name = `${p.name}-${p.version}.dapp`;
+  } catch { /* not a valid package: a plain file */ }
   const prev = isImgMime(mime) ? URL.createObjectURL(new Blob([bytes], { type: mime })) : null;
   let stored = bytes; const pi = App.priv[b];
   if (pi) { const n = rnd(24), box = nacl.secretbox(bytes, n, unhex(pi.k)); stored = new Uint8Array(24 + box.length); stored.set(n); stored.set(box, 24); }
