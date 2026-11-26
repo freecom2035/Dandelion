@@ -30,7 +30,7 @@ const Apps = {
     Hooks.appsChanged = () => this.reload();
     await this.installBuiltins().catch((e) => log('builtins', e));
     document.addEventListener('visibilitychange', () => this.onVis());
-    addEventListener('pagehide', () => this.unmount());
+    addEventListener('pagehide', () => { this.unmount(); Rooms.closeAll(); });
   },
   refreshScopes() {
     App.appScopes = new Set(Object.values(this.reg).filter((r) => r.enabled !== false).map((r) => appScope(r.key)));
@@ -77,7 +77,7 @@ const Apps = {
     } catch (e) { throw new Error(e.message === 'tooBig' ? 'tooBig' : 'badPackage'); }
     return verifyPackage(p);
   },
-  metaOf(p) { return { key: appKeyOf(p.name, p.pub), name: p.name, pub: p.pub, version: p.version, title: p.title || p.name, desc: p.desc || '', icon: p.icon || '🧩', parent: p.parent || '', slot: p.slot || '', slots: p.slots || null, permissions: [...p.permissions], size: 0 }; },
+  metaOf(p) { return { key: appKeyOf(p.name, p.pub), name: p.name, pub: p.pub, version: p.version, title: p.title || p.name, desc: p.desc || '', icon: p.icon || '🧩', parent: p.parent || '', slot: p.slot || '', slots: p.slots || null, modes: p.modes && typeof p.modes === 'object' ? p.modes : null, permissions: [...p.permissions], size: 0 }; },
   async pkg(key) {
     if (this.pkgC.has(key)) return this.pkgC.get(key);
     const r = this.reg[key]; if (!r) throw new Error('notInstalled');
@@ -262,6 +262,7 @@ const Apps = {
     f.srcdoc = appDoc(p.html);
     el.textContent = ''; el.appendChild(f);
     inst.frame = f; this.inst = inst;
+    Rooms.attach(inst);
     inst.wd = setInterval(() => {
       if (!inst.alive || !inst.port) return;
       const now = Date.now();
@@ -377,7 +378,35 @@ const Apps = {
       case 'rooms.join': need('rooms'); return Rooms.join(inst, p);
       case 'rooms.send': need('rooms'); return Rooms.send(inst, p);
       case 'rooms.leave': need('rooms'); return Rooms.leave(inst, p);
-      case 'children.list': need('children'); return this.children(inst.key).map((c) => ({ key: c.key, name: c.name, title: this.title(c), desc: locText(c.desc, 300), icon: c.icon, version: c.version, slot: c.slot }));
+      case 'table.get': return Rooms.tView(inst);
+      case 'table.list': need('rooms'); { const o = tableOwner(inst.key); return o ? Rooms.beaconList(o).filter((b) => b.tb) : []; }
+      case 'table.refresh': need('rooms'); { const o = tableOwner(inst.key); if (!o) throw new Error('noTable'); return Rooms.query(o); }
+      case 'table.create': need('rooms'); return Rooms.tCreate(inst, p);
+      case 'table.join': need('rooms'); { const c = p.code ? Rooms.parseCode(p.code) : { room: p.room, host: p.host, pass: p.pass }; if (!c) throw new Error('badCode'); return Rooms.tJoin(inst, c); }
+      case 'table.leave': { const r = Rooms.table(); if (r && inst.chain.includes(r.app)) Rooms.close(r.id); return true; }
+      case 'table.send': need('rooms'); return Rooms.tSend(inst, p);
+      case 'table.seat': {
+        need('rooms'); const r = Rooms.tOf(inst); if (!r) throw new Error('noTable');
+        const a = str(p.a, 12); if (!['sit', 'stand', 'ready'].includes(a)) throw new Error('badAction');
+        return Rooms.tCtl(r, App.me.pk, { a, s: p.s, on: !!p.on });
+      }
+      case 'table.begin': need('rooms'); return Rooms.tBegin(inst);
+      case 'table.end': need('rooms'); return Rooms.tEnd(inst, p);
+      case 'table.agree': need('rooms'); return Rooms.tAgree(inst, p);
+      case 'table.stash': need('rooms'); return Rooms.stash(inst, p);
+      case 'crypto.ecPoints': {
+        const n = Number.isSafeInteger(p.n) ? p.n : 0, label = str(p.label, 80);
+        if (n < 1 || n > 512 || !label) throw new Error('badData');
+        if (!Gov.take('appec:' + inst.key, 60000, n)) throw new Error('rate');
+        return Ec.points(label, n);
+      }
+      case 'crypto.ecMul': case 'crypto.ecMulEach': {
+        const pts = Array.isArray(p.pts) ? p.pts : [];
+        if (!pts.length || pts.length > 512) throw new Error('badData');
+        if (!Gov.take('appec:' + inst.key, 60000, pts.length)) throw new Error('rate');
+        return m === 'crypto.ecMul' ? Ec.mul(pts, str(p.k, 64)) : Ec.mulEach(pts, Array.isArray(p.ks) ? p.ks.map((x) => str(x, 64)) : []);
+      }
+      case 'children.list': need('children'); return this.children(inst.key).map((c) => ({ key: c.key, name: c.name, title: this.title(c), desc: locText(c.desc, 300), icon: c.icon, version: c.version, slot: c.slot, modes: Object.fromEntries(Object.entries(modesOf(c)).map(([k, v]) => [k, { ...v, title: locText(v.title, 40), desc: locText(v.desc, 200) }])) }));
       case 'children.open': {
         need('children');
         const c = this.reg[p.key]; if (!c || c.parent !== inst.key || c.enabled === false) throw new Error('notFound');
@@ -393,176 +422,7 @@ const Apps = {
     return {
       running: i ? { key: i.key, title: this.title(this.reg[i.key] || { name: i.key }), since: i.started, calls: i.calls, rooms: i.rooms.size } : null,
       rooms: Rooms.own.size + Rooms.mem.size, beacons: Rooms.nBeacons(), pkgCache: this.pkgC.size, dataCache: this.dataC.size,
+      voice: typeof Voice !== 'undefined' && Voice.on ? (Voice.mic ? 'mic' : 'listen') : '',
     };
-  },
-};
-
-/* ---------- rooms: small real-time groups over NKN, star topology through the host (§17.7) ---------- */
-const Rooms = {
-  own: new Map(), mem: new Map(), beacons: new Map(), relayed: new Map(), greeted: new Map(), timer: 0, lastBeacon: 0,
-  pkOf: (addr) => addr.slice(addr.lastIndexOf('.') + 1),
-  avail() { if (Net.relay) throw new Error('relayTab'); if (!Net.ready()) throw new Error('offline'); },
-  appPeers(n, except) { return Net.pick(n * 3, except).filter((a) => { const p = Net.peers.get(a); return p && p.caps && p.caps.includes('app1'); }).slice(0, n); },
-  nBeacons() { let n = 0; for (const m of this.beacons.values()) n += m.size; return n; },
-  create(inst, p) {
-    this.avail();
-    if (inst.rooms.size >= AL.ROOMS) throw new Error('tooMany');
-    const id = hex(rnd(8));
-    const r = { id, app: inst.key, inst, name: str(p.name, 40), max: Math.max(2, Math.min(AL.ROOM_MAX, Number.isSafeInteger(p.max) ? p.max : 4)), meta: plainData(p.meta ?? null, 2000), open: p.open !== false, members: new Map(), at: Date.now() };
-    this.own.set(id, r); inst.rooms.add(id); this.lastBeacon = 0; this.ensure();
-    return { room: id, host: App.me.pk, addr: Net.addr };
-  },
-  list(inst) {
-    const m = this.beacons.get(inst.key), now = Date.now(), out = [];
-    if (m) for (const b of m.values()) if (now - b.at < AL.BEACON_TTL && !this.own.has(b.room) && !App.blocked.has(b.pk)) out.push({ room: b.room, host: b.host, pk: b.pk, hostName: nameOf(b.pk), name: b.name, n: b.n, max: b.max, meta: b.meta, age: now - b.at });
-    return out.sort((x, y) => x.age - y.age).slice(0, 50);
-  },
-  async join(inst, p) {
-    this.avail();
-    if (inst.rooms.size >= AL.ROOMS) throw new Error('tooMany');
-    const room = str(p.room, 16), host = str(p.host, 120);
-    if (!/^[0-9a-f]{16}$/.test(room) || !ADDR.test(host)) throw new Error('badRoom');
-    if (this.mem.has(room)) throw new Error('already');
-    const res = await Net.req(host, { t: 'room', op: 'join', app: inst.key, room }, 15000);
-    if (res.t !== 'room' || res.op !== 'welcome') throw new Error(res.op === 'deny' ? str(res.e, 40) || 'denied' : 'noRoom');
-    if (!inst.alive) throw new Error('closed');
-    const j = { id: room, app: inst.key, inst, host, hostPk: this.pkOf(host), members: this.pks(res.members), meta: res.meta ?? null, seen: Date.now() };
-    this.mem.set(room, j); inst.rooms.add(room); this.ensure();
-    return { room, host: j.hostPk, members: j.members, meta: j.meta };
-  },
-  pks: (a) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && HEX64.test(x)).slice(0, AL.ROOM_MAX) : []),
-  roomOf(inst, id) { const r = this.own.get(id) || this.mem.get(id); if (!r || r.inst !== inst) throw new Error('noRoom'); return r; },
-  memberList(r) { return [App.me.pk, ...[...r.members.values()].map((x) => x.pk)]; },
-  send(inst, p) {
-    this.avail();
-    const r = this.roomOf(inst, str(p.room, 16)), d = plainData(p.d ?? null, AL.ROOM_MSG), to = typeof p.to === 'string' && HEX64.test(p.to) ? p.to : '';
-    if (this.own.has(r.id)) {
-      for (const [addr, x] of r.members) if (!to || x.pk === to) Net.sendNo(addr, { t: 'room', op: 'msg', app: r.app, room: r.id, from: App.me.pk, d });
-    } else Net.sendNo(r.host, { t: 'room', op: 'msg', app: r.app, room: r.id, to, d });
-    return true;
-  },
-  leave(inst, p) { const id = str(p.room, 16); this.roomOf(inst, id); this.close(id); return true; },
-  close(id) {
-    const o = this.own.get(id);
-    if (o) { for (const addr of o.members.keys()) Net.sendNo(addr, { t: 'room', op: 'close', app: o.app, room: id }); this.own.delete(id); o.inst.rooms.delete(id); }
-    const j = this.mem.get(id);
-    if (j) { Net.sendNo(j.host, { t: 'room', op: 'leave', app: j.app, room: id }); this.mem.delete(id); j.inst.rooms.delete(id); }
-    this.ensure();
-  },
-  release(inst) { for (const id of [...inst.rooms]) this.close(id); },
-  deliver(r, d) { Apps.post(r.inst, 'room', Object.assign({ room: r.id }, d)); },
-  peersChanged(r) {
-    const members = this.memberList(r);
-    for (const addr of r.members.keys()) Net.sendNo(addr, { t: 'room', op: 'peers', app: r.app, room: r.id, members });
-  },
-  onRoom(m, src) {
-    if (!ADDR.test(src) || typeof m.room !== 'string' || typeof m.op !== 'string') return null;
-    const pk = this.pkOf(src), now = Date.now();
-    const o = this.own.get(m.room);
-    if (o) {
-      if (m.app !== o.app) return { t: 'room', op: 'deny', e: 'noRoom' };
-      const x = o.members.get(src);
-      switch (m.op) {
-        case 'join':
-          if (x) return { t: 'room', op: 'welcome', members: this.memberList(o), meta: o.meta };
-          if (!o.open || App.blocked.has(pk) || Guard.isMuted(pk)) return { t: 'room', op: 'deny', e: 'closed' };
-          if (o.members.size + 1 >= o.max) return { t: 'room', op: 'deny', e: 'full' };
-          o.members.set(src, { pk, seen: now });
-          this.deliver(o, { type: 'join', pk, members: this.memberList(o) });
-          this.peersChanged(o); this.lastBeacon = 0;
-          return { t: 'room', op: 'welcome', members: this.memberList(o), meta: o.meta };
-        case 'msg': {
-          if (!x) return null;
-          x.seen = now;
-          const to = typeof m.to === 'string' && HEX64.test(m.to) ? m.to : '';
-          if (!to || to === App.me.pk) this.deliver(o, { type: 'msg', from: pk, d: m.d ?? null });
-          if (to !== App.me.pk) for (const [addr, y] of o.members) if (addr !== src && (!to || y.pk === to)) Net.sendNo(addr, { t: 'room', op: 'msg', app: o.app, room: o.id, from: pk, d: m.d ?? null });
-          return null;
-        }
-        case 'leave': if (x) { o.members.delete(src); this.deliver(o, { type: 'leave', pk, members: this.memberList(o) }); this.peersChanged(o); this.lastBeacon = 0; } return null;
-        case 'ka': if (x) x.seen = now; return null;
-        default: return null;
-      }
-    }
-    const j = this.mem.get(m.room);
-    if (j && src === j.host && m.app === j.app) {
-      j.seen = now;
-      switch (m.op) {
-        case 'msg': this.deliver(j, { type: 'msg', from: typeof m.from === 'string' && HEX64.test(m.from) ? m.from : j.hostPk, d: m.d ?? null }); break;
-        case 'peers': j.members = this.pks(m.members); this.deliver(j, { type: 'peers', members: j.members }); break;
-        case 'close': this.mem.delete(j.id); j.inst.rooms.delete(j.id); this.deliver(j, { type: 'closed' }); this.ensure(); break;
-        default: break;
-      }
-      return null;
-    }
-    return m.op === 'join' ? { t: 'room', op: 'deny', e: 'noRoom' } : null;
-  },
-  onBeacon(m, src) {
-    if (!ADDR.test(src) || !Gov.take('beacon:' + src, 30)) return;
-    if (typeof m.app !== 'string' || !APP_KEY.test(m.app) || typeof m.room !== 'string' || !/^[0-9a-f]{16}$/.test(m.room) || typeof m.host !== 'string' || !ADDR.test(m.host)) return;
-    const hop = m.hop === 1 ? 1 : 0;
-    if (hop === 0 && m.host !== src) return;
-    if (m.host === Net.addr) return;
-    const now = Date.now(), k = m.app + '|' + m.room;
-    const b = { room: m.room, host: m.host, pk: this.pkOf(m.host), name: str(m.name, 40), n: Number.isSafeInteger(m.n) ? m.n : 1, max: Number.isSafeInteger(m.max) ? m.max : 2, meta: null, at: now };
-    try { b.meta = plainData(m.meta ?? null, 2000); } catch { /* drop meta */ }
-    if (Apps.reg[m.app]) {
-      let s = this.beacons.get(m.app); if (!s) this.beacons.set(m.app, (s = new Map()));
-      s.delete(m.room); s.set(m.room, b);
-      if (s.size > 100) s.delete(s.keys().next().value);
-      if (this.beacons.size > 50) this.beacons.delete(this.beacons.keys().next().value);
-      if (Apps.inst && Apps.inst.key === m.app) Apps.post(Apps.inst, 'rooms', {});
-    }
-    if (hop === 0 && !this.relayed.has(k)) {
-      this.relayed.set(k, now); if (this.relayed.size > 2000) this.relayed.clear();
-      const fw = { t: 'beacon', app: m.app, room: m.room, name: b.name, n: b.n, max: b.max, meta: b.meta, host: m.host, hop: 1 };
-      for (const a of this.appPeers(4, new Set([src, m.host]))) Net.sendNo(a, fw);
-    }
-    this.ensure();
-  },
-  ensure() {
-    if (!this.own.size) this.greeted.clear();
-    const need = this.own.size || this.mem.size || this.beacons.size || this.relayed.size;
-    if (need && !this.timer) this.timer = setInterval(() => this.tick(), 5000);
-    else if (!need && this.timer) { clearInterval(this.timer); this.timer = 0; }
-    if (this.own.size && Date.now() - this.lastBeacon > AL.BEACON_MS) this.beacon();
-  },
-  beaconMsgs() {
-    return [...this.own.values()].filter((o) => o.open && o.members.size + 1 < o.max)
-      .map((o) => ({ t: 'beacon', app: o.app, room: o.id, name: o.name, n: o.members.size + 1, max: o.max, meta: o.meta, host: Net.addr, hop: 0 }));
-  },
-  beacon() {
-    this.lastBeacon = Date.now();
-    if (!Net.ready()) return;
-    const ms = this.beaconMsgs(); if (!ms.length) return;
-    const to = this.appPeers(8);
-    for (const m of ms) for (const a of to) Net.sendNo(a, m);
-    for (const a of to) this.greeted.set(a, this.lastBeacon);
-  },
-  /* a peer that just said hello learns our open rooms right away instead of waiting for the next beacon round */
-  greet(addr) {
-    if (!this.own.size || !Net.ready()) return;
-    const now = Date.now(); if (now - (this.greeted.get(addr) || 0) < AL.BEACON_MS) return;
-    this.greeted.set(addr, now); if (this.greeted.size > 500) this.greeted.clear();
-    for (const m of this.beaconMsgs()) Net.sendNo(addr, m);
-  },
-  tick() {
-    const now = Date.now();
-    for (const o of [...this.own.values()]) {
-      if (!o.inst.alive) { this.close(o.id); continue; }
-      const ka = now - (o.ka || 0) > AL.KA_MS; if (ka) o.ka = now;
-      for (const [addr, x] of [...o.members]) {
-        if (now - x.seen > AL.ROOM_TIMEOUT) { o.members.delete(addr); this.deliver(o, { type: 'leave', pk: x.pk, members: this.memberList(o), timeout: true }); this.peersChanged(o); }
-        else if (ka) Net.sendNo(addr, { t: 'room', op: 'ka', app: o.app, room: o.id });
-      }
-    }
-    for (const j of [...this.mem.values()]) {
-      if (!j.inst.alive) { this.close(j.id); continue; }
-      if (now - j.seen > AL.ROOM_TIMEOUT) { this.mem.delete(j.id); j.inst.rooms.delete(j.id); this.deliver(j, { type: 'closed', timeout: true }); continue; }
-      if (now - (j.ka || 0) > AL.KA_MS) { j.ka = now; Net.sendNo(j.host, { t: 'room', op: 'ka', app: j.app, room: j.id }); }
-    }
-    for (const [app, s] of this.beacons) { for (const [id, b] of s) if (now - b.at > AL.BEACON_TTL) s.delete(id); if (!s.size) this.beacons.delete(app); }
-    for (const [k, at] of this.relayed) if (now - at > AL.BEACON_TTL) this.relayed.delete(k);
-    this.ensure();
   },
 };

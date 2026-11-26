@@ -257,7 +257,7 @@ const Net = {
     const busy = () => J({ t: 'err', e: 'busy' });
     if (m.dp !== C.DP) return J({ t: 'err', e: 'dp' });
     if ((this.bad.get(src) || 0) >= 50) return false;
-    if (m.t === 'room' ? !Gov.take('room:' + src, 900) : !this.rateOk(src)) return J({ t: 'err', e: 'rate' });
+    if (m.t === 'room' ? !Gov.take((m.op === 'vo' ? 'vo:' : 'room:') + src, m.op === 'vo' ? 2400 : 1200) : !this.rateOk(src)) return J({ t: 'err', e: 'rate' });
     const p = ADDR.test(src) ? this.addPeer(src, 'inbound') : null;
     if (p) { const was = p.live > Date.now() - C.LIVE_MS; p.live = p.seen = Date.now(); p.fails = 0; p.next = 0; this.savePeer(p); if (!was) { UI.netChanged(); setTimeout(() => this.flushPending([src]), 1500); } }
     try {

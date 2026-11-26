@@ -8,7 +8,7 @@ const read = (p) => fs.readFileSync(new URL(p, root), 'utf8');
 const dist = new URL('apps/dist/', root);
 const apps = fs.existsSync(dist) ? fs.readdirSync(dist).filter((f) => f.endsWith('.dapp')).sort().map((f) => JSON.parse(read('apps/dist/' + f))) : [];
 const sdk = read('src/app-sdk.js');
-const app = `const APP_SDK = ${JSON.stringify(sdk)};\n` + ['src/core.js', 'src/guard.js', 'src/net.js', 'src/i18n.js', 'src/ui.js', 'src/apps.js', 'src/appui.js', 'src/settings.js'].map(read).join('\n');
+const app = `const APP_SDK = ${JSON.stringify(sdk)};\n` + ['src/core.js', 'src/ec.js', 'src/guard.js', 'src/net.js', 'src/i18n.js', 'src/ui.js', 'src/apps.js', 'src/rooms.js', 'src/voice.js', 'src/appui.js', 'src/tableui.js', 'src/settings.js'].map(read).join('\n');
 const parts = {
   STYLE: read('src/style.css'),
   SPEC: read('src/spec.md'),

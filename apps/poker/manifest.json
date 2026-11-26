@@ -1,0 +1,21 @@
+{
+  "name": "poker",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "🃏",
+  "title": { "en": "Chinese Poker", "zh-CN": "扑克", "zh-TW": "撲克" },
+  "desc": {
+    "en": "Dou Dizhu, Guandan, Tractor and Find Friends at one table — switch rules without leaving the room. Cards are dealt by mental poker: no player, not even the host, can see or fix the deck, and every hand is audited at the end.",
+    "zh-CN": "斗地主、掼蛋、拖拉机、找朋友，一桌切换玩法不用换房间。心理扑克发牌：任何人（包括房主）都看不到也改不了牌，每局结束全员核验。",
+    "zh-TW": "鬥地主、摜蛋、拖拉機、找朋友，一桌切換玩法不用換房間。心理撲克發牌：任何人（包括房主）都看不到也改不了牌，每局結束全員核驗。"
+  },
+  "parent": "@games",
+  "slot": "game",
+  "permissions": ["storage", "identity", "social", "rooms"],
+  "modes": {
+    "ddz": { "title": { "en": "Dou Dizhu", "zh-CN": "斗地主", "zh-TW": "鬥地主" }, "desc": { "en": "3 players · landlord vs two farmers", "zh-CN": "3 人 · 一个地主对两个农民", "zh-TW": "3 人 · 一個地主對兩個農民" }, "seats": 3 },
+    "gd": { "title": { "en": "Guandan", "zh-CN": "掼蛋", "zh-TW": "摜蛋" }, "desc": { "en": "4 players in pairs · 2 decks · wild ♥ level card", "zh-CN": "4 人对家组队 · 两副牌 · 红桃级牌逢人配", "zh-TW": "4 人對家組隊 · 兩副牌 · 紅心級牌逢人配" }, "seats": 4 },
+    "tlj": { "title": { "en": "Tractor", "zh-CN": "拖拉机", "zh-TW": "拖拉機" }, "desc": { "en": "4 players in pairs · 2 decks · 80 points", "zh-CN": "4 人对家组队 · 两副牌 · 80 分升级", "zh-TW": "4 人對家組隊 · 兩副牌 · 80 分升級" }, "seats": 4 },
+    "zpy": { "title": { "en": "Find Friends", "zh-CN": "找朋友", "zh-TW": "找朋友" }, "desc": { "en": "5 players · 3 decks · the banker calls a secret friend", "zh-CN": "5 人 · 三副牌 · 庄家叫牌找朋友", "zh-TW": "5 人 · 三副牌 · 莊家叫牌找朋友" }, "seats": 5 }
+  }
+}

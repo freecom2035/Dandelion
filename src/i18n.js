@@ -777,3 +777,62 @@ for (const [l, v] of Object.entries({
   de: { tagline: 'dezentrale App-Plattform', welcomeTitle: 'Willkommen bei Dandelion', appsNav: 'Apps', appCenter: 'App-Center', appsBoard: 'Apps teilen', installApp: 'App installieren', install: 'Installieren', open: 'Öffnen', uninstall: 'Deinstallieren', permissions: 'Berechtigungen' },
   ru: { tagline: 'децентрализованная платформа приложений', welcomeTitle: 'Добро пожаловать в Dandelion', appsNav: 'Приложения', appCenter: 'Центр приложений', appsBoard: 'Обмен приложениями', installApp: 'Установить приложение', install: 'Установить', open: 'Открыть', uninstall: 'Удалить', permissions: 'Разрешения' },
 })) Object.assign(I18N[l], v);
+
+/* tables, chat and voice (§17.11) */
+Object.assign(I18N.en, {
+  tblPanel: 'Room', tableDefault: 'Room', tblPrivate: 'Private (password)', tblHidden: 'hidden', tblHiddenTip: 'Not listed in the game plaza; join with the invite code', tblNoGame: 'Game not installed',
+  tblPlaying: 'hand #{n}', tblInvite: 'Invite', tblSettings: 'Room settings', tblLeave: 'Leave room', tblLeaveQ: 'You are in a hand. Leaving now aborts it for everyone unless you come back within a minute.',
+  tblNeedGame: 'This room plays a game you have not installed.', tblSwitch: 'Switch game', tblLocked: 'locked during a hand', tblSeats: 'Seats', tblEmpty: 'Waiting for a player…', tblSit: 'Sit', tblAddBot: 'Add a bot',
+  tblHost: 'host', tblAway: 'offline', tblReady: 'ready', tblNotReady: 'not ready', tblUnready: 'Cancel ready', tblGetReady: 'Ready', tblStand: 'Stand up', tblSpectating: 'You are watching. Sit in a free seat to play.',
+  tblSpectators: 'Spectators', tblScores: 'Room scores', tblRounds: '{n} hands', tblReset: 'Reset scores', tblResetQ: 'Clear the scoreboard of this room?', tblNoScores: 'No hands finished yet.', tblHistory: 'Recent hands',
+  tblAgreeTip: 'Players whose own client computed the same result', tblSeatsN: '{n} seats', tblSwitchHint: 'Everyone in the room moves to the new game; seats, chat, voice and scores stay.', tblNoGames: 'No games installed in this hall.',
+  tblName: 'Room name', tblVisible: 'Show in the game plaza', tblVisibleHint: 'Hidden rooms can only be joined with the invite code.', tblPassPh: 'Password (letters/digits, ≤ 16)', tblPassBad: 'Password: 1–16 letters or digits', tblMax: 'Max people (players + spectators)',
+  tblInviteHint: 'Send this code to friends; they paste it into the game plaza.', tblInviteHintLock: 'This code includes the room password — share it only with people you want in.',
+  tblUnmute: 'Allow chat', tblMute: 'Mute in chat', tblKick: 'Remove from room', tblClosed: 'The room was closed.', tblClosed_closed: 'The host closed the room.', tblClosed_kicked: 'You were removed from the room.',
+  tblClosed_timeout: 'Lost connection to the room host.', tblClosed_away: 'You left the room.', tblDetached: 'You left the game screen — you will leave the room in {s}s unless you go back.',
+  chatPh: 'Say something…', chatEmpty: 'Chat with everyone in the room, players and spectators.', send: 'Send',
+  quick1: 'Hurry up 🙏', quick2: 'Nice one! 👍', quick3: 'One more hand?', quick4: 'Hahaha 😂', quick5: 'Partner, help!', quick6: 'Good game 🤝',
+  voice: 'Voice', voiceJoin: 'Join voice', voiceHint: 'relayed over NKN · no IP exposed · ~1 s delay', voiceUnsupported: 'Voice needs WebCodecs (recent Chrome, Edge, Firefox or Safari).',
+  voicePtt: 'push to talk', voiceOpen: 'open mic', voiceListening: 'listening', voicePttTip: 'Hold to talk (also works with touch)', voiceTalking: 'Talking…', voiceHold: 'Hold to talk',
+  voiceMicOn: 'Mic on', voiceMicOff: 'Mic off', voiceToOpen: 'Open mic', voiceToPtt: 'Push to talk', voiceLeave: 'Leave voice', voiceEcho: 'Use headphones with open mic to avoid echo.', voiceMicErr: 'Microphone unavailable: {e}',
+  voiceOff: 'Join voice first', noTable: 'This app cannot use tables', badMode: 'Unknown game mode', needPlayers: 'Not enough players', password: 'Wrong room password', full: 'The room is full', badCode: 'Invalid invite code',
+});
+Object.assign(I18N['zh-CN'], {
+  tblPanel: '房间', tableDefault: '房间', tblPrivate: '私有（需密码）', tblHidden: '隐藏', tblHiddenTip: '不在游戏广场显示，只能用邀请码加入', tblNoGame: '未安装该游戏',
+  tblPlaying: '第 {n} 局', tblInvite: '邀请', tblSettings: '房间设置', tblLeave: '离开房间', tblLeaveQ: '你正在对局中。现在离开会让本局作废，除非你在一分钟内回来。',
+  tblNeedGame: '这个房间在玩你尚未安装的游戏。', tblSwitch: '换游戏', tblLocked: '对局中不能换', tblSeats: '座位', tblEmpty: '等待玩家加入…', tblSit: '坐下', tblAddBot: '加机器人',
+  tblHost: '房主', tblAway: '掉线', tblReady: '已准备', tblNotReady: '未准备', tblUnready: '取消准备', tblGetReady: '准备', tblStand: '站起旁观', tblSpectating: '你在旁观。有空位时可以坐下加入。',
+  tblSpectators: '旁观', tblScores: '房间积分', tblRounds: '共 {n} 局', tblReset: '积分清零', tblResetQ: '清空这个房间的积分榜？', tblNoScores: '还没有打完的局。', tblHistory: '最近对局',
+  tblAgreeTip: '自己的客户端算出相同结果的玩家数', tblSeatsN: '{n} 人', tblSwitchHint: '房间里所有人会一起切换到新游戏，座位、聊天、语音和积分都保留。', tblNoGames: '这个大厅里还没有安装游戏。',
+  tblName: '房间名', tblVisible: '在游戏广场显示', tblVisibleHint: '隐藏的房间只能凭邀请码加入。', tblPassPh: '密码（字母或数字，≤16 位）', tblPassBad: '密码需为 1–16 位字母或数字', tblMax: '最多人数（玩家+旁观）',
+  tblInviteHint: '把邀请码发给朋友，在游戏广场粘贴即可加入。', tblInviteHintLock: '邀请码里包含房间密码，只发给你想邀请的人。',
+  tblUnmute: '允许发言', tblMute: '禁止聊天', tblKick: '请出房间', tblClosed: '房间已关闭。', tblClosed_closed: '房主关闭了房间。', tblClosed_kicked: '你被请出了房间。',
+  tblClosed_timeout: '与房主的连接已断开。', tblClosed_away: '你已离开房间。', tblDetached: '你离开了游戏界面，{s} 秒内不回去将自动退出房间。',
+  chatPh: '说点什么…', chatEmpty: '和房间里所有人聊天（玩家与旁观者）。', send: '发送',
+  quick1: '快点吧，等得花儿都谢了 🙏', quick2: '好牌！👍', quick3: '再来一局？', quick4: '哈哈哈 😂', quick5: '队友，救我！', quick6: '打得好 🤝',
+  voice: '语音', voiceJoin: '加入语音', voiceHint: '经 NKN 中继 · 不暴露 IP · 约 1 秒延迟', voiceUnsupported: '语音需要 WebCodecs（较新的 Chrome、Edge、Firefox 或 Safari）。',
+  voicePtt: '按住说话', voiceOpen: '自由麦', voiceListening: '收听中', voicePttTip: '按住说话（触屏也可以）', voiceTalking: '正在说话…', voiceHold: '按住说话',
+  voiceMicOn: '麦克风已开', voiceMicOff: '麦克风已关', voiceToOpen: '切到自由麦', voiceToPtt: '切到按住说话', voiceLeave: '退出语音', voiceEcho: '自由麦建议戴耳机，避免回声。', voiceMicErr: '无法使用麦克风：{e}',
+  voiceOff: '请先加入语音', noTable: '这个应用不能使用房间', badMode: '未知的玩法', needPlayers: '人数不够', password: '房间密码错误', full: '房间已满', badCode: '邀请码无效',
+});
+Object.assign(I18N['zh-TW'], {
+  tblPanel: '房間', tableDefault: '房間', tblPrivate: '私人（需密碼）', tblHidden: '隱藏', tblHiddenTip: '不在遊戲廣場顯示，只能用邀請碼加入', tblNoGame: '未安裝此遊戲',
+  tblPlaying: '第 {n} 局', tblInvite: '邀請', tblSettings: '房間設定', tblLeave: '離開房間', tblLeaveQ: '你正在對局中。現在離開會讓本局作廢，除非你在一分鐘內回來。',
+  tblNeedGame: '這個房間在玩你尚未安裝的遊戲。', tblSwitch: '換遊戲', tblLocked: '對局中不能換', tblSeats: '座位', tblEmpty: '等待玩家加入…', tblSit: '坐下', tblAddBot: '加機器人',
+  tblHost: '房主', tblAway: '斷線', tblReady: '已準備', tblNotReady: '未準備', tblUnready: '取消準備', tblGetReady: '準備', tblStand: '站起旁觀', tblSpectating: '你在旁觀。有空位時可以坐下加入。',
+  tblSpectators: '旁觀', tblScores: '房間積分', tblRounds: '共 {n} 局', tblReset: '積分歸零', tblResetQ: '清空這個房間的積分榜？', tblNoScores: '還沒有打完的局。', tblHistory: '最近對局',
+  tblAgreeTip: '自己的用戶端算出相同結果的玩家數', tblSeatsN: '{n} 人', tblSwitchHint: '房間裡所有人會一起切換到新遊戲，座位、聊天、語音和積分都保留。', tblNoGames: '這個大廳裡還沒有安裝遊戲。',
+  tblName: '房間名稱', tblVisible: '在遊戲廣場顯示', tblVisibleHint: '隱藏的房間只能憑邀請碼加入。', tblPassPh: '密碼（字母或數字，≤16 位）', tblPassBad: '密碼需為 1–16 位字母或數字', tblMax: '最多人數（玩家+旁觀）',
+  tblInviteHint: '把邀請碼傳給朋友，在遊戲廣場貼上即可加入。', tblInviteHintLock: '邀請碼裡包含房間密碼，只傳給你想邀請的人。',
+  tblUnmute: '允許發言', tblMute: '禁止聊天', tblKick: '請出房間', tblClosed: '房間已關閉。', tblClosed_closed: '房主關閉了房間。', tblClosed_kicked: '你被請出了房間。',
+  tblClosed_timeout: '與房主的連線已中斷。', tblClosed_away: '你已離開房間。', tblDetached: '你離開了遊戲畫面，{s} 秒內不回去將自動退出房間。',
+  chatPh: '說點什麼…', chatEmpty: '和房間裡所有人聊天（玩家與旁觀者）。', send: '送出',
+  quick1: '快點吧，等到花兒都謝了 🙏', quick2: '好牌！👍', quick3: '再來一局？', quick4: '哈哈哈 😂', quick5: '隊友，救我！', quick6: '打得好 🤝',
+  voice: '語音', voiceJoin: '加入語音', voiceHint: '經 NKN 中繼 · 不暴露 IP · 約 1 秒延遲', voiceUnsupported: '語音需要 WebCodecs（較新的 Chrome、Edge、Firefox 或 Safari）。',
+  voicePtt: '按住說話', voiceOpen: '自由麥', voiceListening: '收聽中', voicePttTip: '按住說話（觸控也可以）', voiceTalking: '正在說話…', voiceHold: '按住說話',
+  voiceMicOn: '麥克風已開', voiceMicOff: '麥克風已關', voiceToOpen: '切到自由麥', voiceToPtt: '切到按住說話', voiceLeave: '退出語音', voiceEcho: '自由麥建議戴耳機，避免回音。', voiceMicErr: '無法使用麥克風：{e}',
+  voiceOff: '請先加入語音', noTable: '這個應用不能使用房間', badMode: '未知的玩法', needPlayers: '人數不夠', password: '房間密碼錯誤', full: '房間已滿', badCode: '邀請碼無效',
+});
+Object.assign(I18N.en, { tblBotN: 'Bot {n}', noRoom: 'Room not found (it may have closed)', closed: 'The room is not accepting you', denied: 'Join refused', badPass: 'Invalid password', playing: 'Not possible during a hand', notHost: 'Only the host can do that', offline: 'Not connected to the network yet', tooMany: 'Too many rooms', ownRoom: 'That is your own room' });
+Object.assign(I18N['zh-CN'], { tblBotN: '机器人{n}', noRoom: '找不到房间（可能已关闭）', closed: '房间不接受你加入', denied: '加入被拒绝', badPass: '密码格式无效', playing: '对局中不能这样做', notHost: '只有房主可以这样做', offline: '尚未连上网络', tooMany: '房间太多了', ownRoom: '这是你自己的房间' });
+Object.assign(I18N['zh-TW'], { tblBotN: '機器人{n}', noRoom: '找不到房間（可能已關閉）', closed: '房間不接受你加入', denied: '加入被拒絕', badPass: '密碼格式無效', playing: '對局中不能這樣做', notHost: '只有房主可以這樣做', offline: '尚未連上網路', tooMany: '房間太多了', ownRoom: '這是你自己的房間' });

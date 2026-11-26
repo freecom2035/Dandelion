@@ -6,9 +6,10 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:var(--font,system-ui,sans-serif);background:var(--bg,#0f1115);color:var(--tx,#e8e8ea);font-size:14px}
-.wrap{max-width:980px;margin:0 auto;padding:22px 20px 40px}
+.wrap{max-width:1020px;margin:0 auto;padding:20px 20px 40px}
 h1{font-size:22px;margin:0 0 4px}
-.sub{color:var(--tx3,#888);font-size:13px;margin-bottom:18px}
+h2{font-size:16px;margin:22px 0 10px;display:flex;align-items:center;gap:8px}
+.sub{color:var(--tx3,#888);font-size:13px;margin-bottom:14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
 .g{background:var(--panel,#181b22);border:1px solid var(--line,#2a2e38);border-radius:var(--r,14px);padding:16px;cursor:pointer;transition:transform .12s,border-color .12s;text-align:left;color:inherit;font:inherit}
 .g:hover{transform:translateY(-2px);border-color:var(--ac,#f6b93b)}
@@ -16,52 +17,196 @@ h1{font-size:22px;margin:0 0 4px}
 .g b{font-size:15px;display:block;margin-bottom:4px}
 .g .d{color:var(--tx2,#aaa);font-size:12.5px;line-height:1.5;min-height:38px}
 .g .v{color:var(--tx3,#777);font-size:11px;margin-top:8px}
-.empty{text-align:center;padding:60px 20px;color:var(--tx2,#aaa)}
-.empty .big{font-size:48px;margin-bottom:10px}
-.btn{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 16px;border-radius:10px;border:0;background:var(--ac,#f6b93b);color:#1a1300;font-weight:600;cursor:pointer;font:inherit}
+.g .ms{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}
+.empty{text-align:center;padding:40px 20px;color:var(--tx2,#aaa)}
+.empty .big{font-size:44px;margin-bottom:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--line2,#363b47);background:var(--panel2,#1d2029);color:inherit;cursor:pointer;font:inherit;white-space:nowrap}
+.btn:hover:not(:disabled){border-color:var(--ac,#f6b93b)}
+.btn.pri{background:var(--ac,#f6b93b);border-color:transparent;color:#1a1300;font-weight:600}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px}
+.btn:disabled{opacity:.5;cursor:default}
+input,select{font:inherit;color:inherit;background:var(--panel2,#1d2029);border:1px solid var(--line,#2a2e38);border-radius:9px;height:34px;padding:0 10px;min-width:0}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:1px 7px;border-radius:6px;background:var(--panel2,#1d2029);border:1px solid var(--line,#2a2e38);color:var(--tx2,#aaa);white-space:nowrap}
+.tag.ok{color:var(--ok,#3ecf8e)}.tag.ac{color:var(--ac,#f6b93b)}.tag.bad{color:var(--bad,#ef5b5b)}
+.box{background:var(--panel,#181b22);border:1px solid var(--line,#2a2e38);border-radius:var(--r,14px);padding:6px 14px}
+.room{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line,#2a2e38)}
+.room:first-child{border-top:0}
+.room .ic{font-size:26px;margin:0}
+.room .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.room .meta{font-size:12px;color:var(--tx3,#888);display:flex;gap:6px;flex-wrap:wrap;margin-top:3px}
+.seats{display:inline-flex;gap:2px}.seats i{width:9px;height:9px;border-radius:3px;background:var(--line2,#363b47);display:inline-block}.seats i.on{background:var(--ok,#3ecf8e)}
+.banner{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--ac,#f6b93b) 14%,var(--panel,#181b22));border:1px solid color-mix(in srgb,var(--ac,#f6b93b) 45%,var(--line,#2a2e38));margin-bottom:12px}
 .note{margin-top:22px;padding:12px 14px;border-radius:12px;background:var(--panel2,#1d2029);border:1px solid var(--line,#2a2e38);color:var(--tx2,#aaa);font-size:12.5px;line-height:1.6}
-.recent{font-size:12px;color:var(--tx3,#888);margin:-8px 0 14px}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;padding:14px;z-index:9}
+.dlg .in{background:var(--panel,#181b22);border:1px solid var(--line,#2a2e38);border-radius:var(--r,14px);padding:18px;width:100%;max-width:460px;max-height:100%;overflow:auto}
+.dlg h3{margin:0 0 12px}
+.f{display:flex;flex-direction:column;gap:5px;margin:10px 0}
+.f label{font-size:12.5px;color:var(--tx2,#aaa)}
+.chk{display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0}.chk input{height:auto}
+.small{font-size:12px}.muted{color:var(--tx3,#888)}
+.err{color:var(--bad,#ef5b5b);font-size:12.5px;min-height:16px}
+.modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px}
+.modes button{text-align:left;padding:8px 10px;border-radius:10px;border:1px solid var(--line,#2a2e38);background:var(--panel2,#1d2029);color:inherit;font:inherit;cursor:pointer}
+.modes button.on{border-color:var(--ac,#f6b93b)}
+.modes small{display:block;color:var(--tx3,#888);font-size:11px}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--panel,#181b22);border:1px solid var(--line2,#363b47);padding:9px 14px;border-radius:10px;font-size:13px;z-index:10}
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1 id="h"></h1>
   <div class="sub" id="sub"></div>
-  <div class="recent" id="recent"></div>
+  <div id="banner"></div>
+  <h2><span id="plazaH"></span><span class="grow"></span><button class="btn sm" id="refresh"></button><button class="btn sm pri" id="create"></button></h2>
+  <div class="row" style="margin-bottom:10px"><select id="fg"></select><label class="chk" style="margin:0"><input type="checkbox" id="fFree"> <span id="fFreeL"></span></label><span class="grow"></span><input id="code" style="width:260px"><button class="btn sm" id="join"></button></div>
+  <div class="box" id="rooms"></div>
+  <h2 id="gamesH"></h2>
   <div id="list"></div>
   <div class="note" id="note"></div>
 </div>
 <script>
 const L = {
-  en: { h: '🎮 Game Hall', sub: 'Pick a game. Games are plugins installed into this hall.', empty: 'No games installed yet.', find: 'Find games', note: 'Games run in their own sandbox. A game can only use the permissions you grant it, capped by what the hall allows: storage, identity, user names/trust, publishing in its own channel, signing results and real-time rooms. New games can be shared as .dapp attachments in any post — the platform recognises them and offers to install them here.', last: 'Last played: {g}', v: 'v{v}' },
-  'zh-CN': { h: '🎮 游戏大厅', sub: '选择一个游戏。游戏是安装在大厅里的二级插件。', empty: '还没有安装游戏。', find: '去找游戏', note: '每个游戏运行在独立的沙箱中，只能使用你授予的权限，且不超过大厅允许的范围：存储、身份、用户名/信任度、在自己的频道发布、签名战绩、实时房间。新游戏可以作为 .dapp 附件在任意帖子中分享——平台会识别并提示安装到这里。', last: '最近玩过：{g}', v: 'v{v}' },
-  'zh-TW': { h: '🎮 遊戲大廳', sub: '選擇一個遊戲。遊戲是安裝在大廳裡的二級插件。', empty: '還沒有安裝遊戲。', find: '去找遊戲', note: '每個遊戲執行在獨立的沙箱中，只能使用你授予的權限，且不超過大廳允許的範圍：儲存、身分、使用者名稱/信任度、在自己的頻道發佈、簽署戰績、即時房間。新遊戲可以作為 .dapp 附件在任意貼文中分享——平台會辨識並提示安裝到這裡。', last: '最近玩過：{g}', v: 'v{v}' },
+  en: { h: '🎮 Game Hall', sub: 'Pick a game, or join a room in the plaza. Rooms keep their seats, chat, voice and scores when the host switches games.', plaza: '🏟 Game plaza', refresh: '⟳ Refresh', create: '＋ Create room', code: 'Invite code', join: 'Join', allGames: 'All games', free: 'Free seats only',
+    noRooms: 'No public rooms found yet. Create one, or refresh in a moment — rooms are discovered through nearby peers.', searching: 'Looking for rooms…', games: '🕹 Games', empty: 'No games installed yet.', find: 'Find games', v: 'v{v}',
+    note: 'Games run in their own sandbox and only get the permissions you grant, capped by the hall. Rooms are hosted by the creator’s browser and relayed over NKN, so nobody sees your IP. Private rooms need a password; hidden rooms are not listed and can only be joined with the invite code. Card games deal by mental poker and audit every hand; bots are flagged and only for fun.',
+    playing: 'playing', waiting: 'waiting', locked: 'password', people: '{n}/{m} people', host: 'host {n}', enter: 'Enter', joinBtn: 'Join', watch: 'Watch', pass: 'Room password', passPh: 'letters or digits',
+    inRoom: 'You are in room “{n}”', back: 'Back to the room', leave: 'Leave', cTitle: 'Create a room', cGame: 'Game', cMode: 'Rules', cName: 'Room name', cNamePh: 'optional', cPublic: 'List in the plaza (visible)', cLock: 'Private: require a password', cMax: 'Max people incl. spectators', cGo: 'Create', cancel: 'Cancel', noModes: 'This game has no table modes.',
+    e_password: 'Wrong password', e_full: 'The room is full', e_noRoom: 'Room not found — it may have closed', e_badCode: 'That is not an invite code', e_badPass: 'Password: 1–16 letters or digits', e_offline: 'Not connected to the network yet', e_relayTab: 'This tab is a relay; use the main tab', e_ownRoom: 'This is your own room', e_closed: 'The host is not accepting you', e_timeout: 'The host did not answer', seatsN: '{n} seats' },
+  'zh-CN': { h: '🎮 游戏大厅', sub: '选一个游戏，或在游戏广场加入房间。房主换游戏时，房间的座位、聊天、语音和积分都会保留。', plaza: '🏟 游戏广场', refresh: '⟳ 刷新', create: '＋ 创建房间', code: '邀请码', join: '加入', allGames: '全部游戏', free: '只看有空位',
+    noRooms: '暂时没有发现公开房间。创建一个，或稍后刷新——房间通过附近的节点互相发现。', searching: '正在寻找房间…', games: '🕹 游戏', empty: '还没有安装游戏。', find: '去找游戏', v: 'v{v}',
+    note: '每个游戏运行在独立沙箱中，只能使用你授予且大厅允许的权限。房间由创建者的浏览器主持，经 NKN 中继，谁都看不到你的 IP。私有房间需要密码；隐藏的房间不在广场显示，只能凭邀请码加入。纸牌类游戏用心理扑克发牌，每局全员核验；机器人会被标注，仅供娱乐。',
+    playing: '对局中', waiting: '等待中', locked: '需密码', people: '{n}/{m} 人', host: '房主 {n}', enter: '进入', joinBtn: '加入', watch: '旁观', pass: '房间密码', passPh: '字母或数字',
+    inRoom: '你在房间「{n}」中', back: '回到房间', leave: '离开', cTitle: '创建房间', cGame: '游戏', cMode: '玩法', cName: '房间名', cNamePh: '可不填', cPublic: '在游戏广场显示（公开可见）', cLock: '私有：需要密码才能加入', cMax: '最多人数（含旁观）', cGo: '创建', cancel: '取消', noModes: '这个游戏不支持房间模式。',
+    e_password: '密码错误', e_full: '房间已满', e_noRoom: '找不到房间，可能已关闭', e_badCode: '这不是有效的邀请码', e_badPass: '密码需为 1–16 位字母或数字', e_offline: '尚未连上网络', e_relayTab: '这是中继标签页，请在主标签页操作', e_ownRoom: '这是你自己的房间', e_closed: '房主不接受你加入', e_timeout: '房主没有响应', seatsN: '{n} 人' },
+  'zh-TW': { h: '🎮 遊戲大廳', sub: '選一個遊戲，或在遊戲廣場加入房間。房主換遊戲時，房間的座位、聊天、語音和積分都會保留。', plaza: '🏟 遊戲廣場', refresh: '⟳ 重新整理', create: '＋ 建立房間', code: '邀請碼', join: '加入', allGames: '全部遊戲', free: '只看有空位',
+    noRooms: '暫時沒有發現公開房間。建立一個，或稍後重新整理——房間透過附近的節點互相發現。', searching: '正在尋找房間…', games: '🕹 遊戲', empty: '還沒有安裝遊戲。', find: '去找遊戲', v: 'v{v}',
+    note: '每個遊戲執行在獨立沙箱中，只能使用你授予且大廳允許的權限。房間由建立者的瀏覽器主持，經 NKN 中繼，誰都看不到你的 IP。私人房間需要密碼；隱藏的房間不在廣場顯示，只能憑邀請碼加入。紙牌類遊戲用心理撲克發牌，每局全員核驗；機器人會被標註，僅供娛樂。',
+    playing: '對局中', waiting: '等待中', locked: '需密碼', people: '{n}/{m} 人', host: '房主 {n}', enter: '進入', joinBtn: '加入', watch: '旁觀', pass: '房間密碼', passPh: '字母或數字',
+    inRoom: '你在房間「{n}」中', back: '回到房間', leave: '離開', cTitle: '建立房間', cGame: '遊戲', cMode: '玩法', cName: '房間名稱', cNamePh: '可不填', cPublic: '在遊戲廣場顯示（公開可見）', cLock: '私人：需要密碼才能加入', cMax: '最多人數（含旁觀）', cGo: '建立', cancel: '取消', noModes: '這個遊戲不支援房間模式。',
+    e_password: '密碼錯誤', e_full: '房間已滿', e_noRoom: '找不到房間，可能已關閉', e_badCode: '這不是有效的邀請碼', e_badPass: '密碼需為 1–16 位字母或數字', e_offline: '尚未連上網路', e_relayTab: '這是中繼分頁，請在主分頁操作', e_ownRoom: '這是你自己的房間', e_closed: '房主不接受你加入', e_timeout: '房主沒有回應', seatsN: '{n} 人' },
 };
 let lang = 'en';
 const tr = (k, v) => { const s = (L[lang] || L.en)[k] || L.en[k] || k; return v ? s.replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '') : s; };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (s) => document.querySelector(s);
-let games = [];
+const errText = (e) => { const m = String((e && e.message) || e); return L[lang]['e_' + m] || L.en['e_' + m] || m; };
+let games = [], rooms = [], table = null, searching = false, fg = '', free = false, toastT = 0;
+const gameOf = (k) => games.find((g) => g.key === k);
+const tables = () => games.filter((g) => g.modes && Object.keys(g.modes).length);
+function toast(m) { let el = $('.toast'); if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); } el.textContent = m; el.style.display = ''; clearTimeout(toastT); toastT = setTimeout(() => { el.style.display = 'none'; }, 2800); }
 
-async function render() {
+async function loadGames() { try { games = await dapp.children.list(); } catch (e) { games = []; } }
+async function loadRooms() { try { rooms = await dapp.table.list(); } catch (e) { rooms = []; } }
+async function loadTable() { table = await dapp.table.get().catch(() => null); }
+
+function renderStatic() {
   $('#h').textContent = tr('h'); $('#sub').textContent = tr('sub'); $('#note').textContent = tr('note');
-  try { games = await dapp.children.list(); } catch (e) { games = []; }
-  const last = await dapp.storage.get('last').catch(() => null), lg = games.find((g) => g.key === last);
-  $('#recent').textContent = lg ? tr('last', { g: lg.title }) : '';
+  $('#plazaH').textContent = tr('plaza'); $('#refresh').textContent = tr('refresh'); $('#create').textContent = tr('create');
+  $('#code').placeholder = tr('code'); $('#join').textContent = tr('join'); $('#fFreeL').textContent = tr('free'); $('#gamesH').textContent = tr('games');
+}
+function renderBanner() {
+  if (!table) { $('#banner').innerHTML = ''; return; }
+  const g = gameOf(table.g), md = g && g.modes && g.modes[table.mode];
+  $('#banner').innerHTML = `<div class="banner"><span style="font-size:26px">${esc((g && g.icon) || '🎲')}</span><div class="grow"><b>${esc(tr('inRoom', { n: table.name || (g ? g.title : '') }))}</b><div class="small muted">${esc(g ? g.title : table.g)}${md ? ' · ' + esc(md.title) : ''} · ${esc(tr('people', { n: table.members.length, m: table.max }))}${table.play ? ' · ' + esc(tr('playing')) : ''}</div></div><button class="btn sm" data-leave="1">${esc(tr('leave'))}</button><button class="btn pri" data-back="1">${esc(tr('back'))}</button></div>`;
+}
+function renderRooms() {
+  const sel = $('#fg'), opts = [`<option value="">${esc(tr('allGames'))}</option>`, ...tables().map((g) => `<option value="${esc(g.key)}" ${fg === g.key ? 'selected' : ''}>${esc(g.icon || '🎲')} ${esc(g.title)}</option>`)];
+  sel.innerHTML = opts.join('');
+  const list = rooms.filter((r) => r.tb && (!fg || r.tb.g === fg) && (!free || r.tb.sat < r.tb.seats) && (!table || r.room !== table.room));
+  if (!list.length) { $('#rooms').innerHTML = `<div class="empty small">${esc(searching ? tr('searching') : tr('noRooms'))}</div>`; return; }
+  $('#rooms').innerHTML = list.map((r) => {
+    const g = gameOf(r.tb.g), md = g && g.modes && g.modes[r.tb.mode];
+    const seats = Array.from({ length: r.tb.seats }, (_, i) => `<i class="${i < r.tb.sat ? 'on' : ''}"></i>`).join('');
+    const canSit = r.tb.sat < r.tb.seats && !r.tb.play;
+    return `<div class="room"><div class="ic">${esc((g && g.icon) || '🎲')}</div><div class="grow"><div class="nm">${esc(r.name || (md ? md.title : g ? g.title : '?'))}</div><div class="meta"><span class="tag ac">${esc(md ? md.title : r.tb.mode)}</span><span class="seats">${seats}</span><span>${esc(tr('people', { n: r.n, m: r.max }))}</span><span>${r.tb.play ? '🎲 ' + esc(tr('playing')) : '⏳ ' + esc(tr('waiting'))}</span>${r.tb.lock ? `<span>🔒 ${esc(tr('locked'))}</span>` : ''}<span>${esc(tr('host', { n: r.hostName }))}</span></div></div><button class="btn sm ${canSit ? 'pri' : ''}" data-room="${esc(r.room)}" data-host="${esc(r.host)}" data-lock="${r.tb.lock ? 1 : 0}">${esc(canSit ? tr('joinBtn') : tr('watch'))}</button></div>`;
+  }).join('');
+}
+function renderGames() {
   if (!games.length) {
-    $('#list').innerHTML = `<div class="empty"><div class="big">🕹</div><div>${esc(tr('empty'))}</div><div style="margin-top:16px"><button class="btn" id="find">🧭 ${esc(tr('find'))}</button></div></div>`;
+    $('#list').innerHTML = `<div class="empty"><div class="big">🕹</div><div>${esc(tr('empty'))}</div><div style="margin-top:16px"><button class="btn pri" id="find">🧭 ${esc(tr('find'))}</button></div></div>`;
     $('#find').onclick = () => dapp.platform.openApps('games');
     return;
   }
-  $('#list').innerHTML = `<div class="grid">${games.map((g) => `<button class="g" data-k="${esc(g.key)}"><div class="ic">${esc(g.icon || '🎲')}</div><b>${esc(g.title)}</b><div class="d">${esc(g.desc)}</div><div class="v">${esc(tr('v', { v: g.version }))}</div></button>`).join('')}</div>`;
+  $('#list').innerHTML = `<div class="grid">${games.map((g) => `<button class="g" data-k="${esc(g.key)}"><div class="ic">${esc(g.icon || '🎲')}</div><b>${esc(g.title)}</b><div class="d">${esc(g.desc)}</div>${g.modes && Object.keys(g.modes).length ? `<div class="ms">${Object.values(g.modes).map((m) => `<span class="tag">${esc(m.title)} · ${esc(tr('seatsN', { n: m.seats }))}</span>`).join('')}</div>` : ''}<div class="v">${esc(tr('v', { v: g.version }))}</div></button>`).join('')}</div>`;
 }
+function render() { renderStatic(); renderBanner(); renderRooms(); renderGames(); }
+
+async function refresh() {
+  searching = true; renderRooms(); $('#refresh').disabled = true;
+  try { await dapp.table.refresh(); } catch (e) { if (String(e.message) !== 'rate') toast(errText(e)); }
+  await loadRooms(); searching = false; $('#refresh').disabled = false; renderRooms();
+}
+async function join(o) {
+  try { await dapp.table.join(o); } catch (e) {
+    if (String(e.message) === 'password' && o.room && !o.pass) { askPass(o); return; }
+    toast(errText(e));
+  }
+}
+function dlg(html) { const d = document.createElement('div'); d.className = 'dlg'; d.innerHTML = `<div class="in">${html}</div>`; document.body.appendChild(d); d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-x]')) d.remove(); }); return d; }
+function askPass(o) {
+  const d = dlg(`<h3>🔒 ${esc(tr('pass'))}</h3><input id="pw" maxlength="16" placeholder="${esc(tr('passPh'))}" style="width:100%"><div class="err" id="pe"></div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" data-x="1">${esc(tr('cancel'))}</button><button class="btn pri" id="pgo">${esc(tr('joinBtn'))}</button></div>`);
+  const go = async () => { const pass = d.querySelector('#pw').value.trim(); if (!/^[A-Za-z0-9]{1,16}$/.test(pass)) { d.querySelector('#pe').textContent = errText('badPass'); return; } try { await dapp.table.join({ ...o, pass }); d.remove(); } catch (e) { d.querySelector('#pe').textContent = errText(e); } };
+  d.querySelector('#pgo').onclick = go; d.querySelector('#pw').onkeydown = (e) => { if (e.key === 'Enter') go(); }; d.querySelector('#pw').focus();
+}
+function createDialog() {
+  const gs = tables(); if (!gs.length) { toast(tr('noModes')); return; }
+  let g = gs.find((x) => x.key === fg) || gs[0], mode = Object.keys(g.modes)[0];
+  const d = dlg('');
+  const draw = () => {
+    const ms = g.modes;
+    d.querySelector('.in').innerHTML = `<h3>${esc(tr('cTitle'))}</h3>
+      <div class="f"><label>${esc(tr('cGame'))}</label><select id="cg">${gs.map((x) => `<option value="${esc(x.key)}" ${x.key === g.key ? 'selected' : ''}>${esc(x.icon || '🎲')} ${esc(x.title)}</option>`).join('')}</select></div>
+      <div class="f"><label>${esc(tr('cMode'))}</label><div class="modes">${Object.entries(ms).map(([k, m]) => `<button data-m="${esc(k)}" class="${k === mode ? 'on' : ''}"><b>${esc(m.title)}</b><small>${esc(m.desc || tr('seatsN', { n: m.seats }))}</small></button>`).join('')}</div></div>
+      <div class="f"><label>${esc(tr('cName'))}</label><input id="cn" maxlength="40" placeholder="${esc(tr('cNamePh'))}"></div>
+      <label class="chk"><input type="checkbox" id="cv" checked> ${esc(tr('cPublic'))}</label>
+      <label class="chk"><input type="checkbox" id="cl"> ${esc(tr('cLock'))}</label>
+      <div class="f" id="cpw" style="display:none"><input id="cp" maxlength="16" placeholder="${esc(tr('pass'))} · ${esc(tr('passPh'))}"></div>
+      <div class="f"><label>${esc(tr('cMax'))}</label><select id="cm">${[0, 2, 4, 8].map((x) => { const v = Math.min(16, ms[mode].seats + x); return `<option value="${v}" ${x === 4 ? 'selected' : ''}>${v}</option>`; }).join('')}</select></div>
+      <div class="err" id="ce"></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn" data-x="1">${esc(tr('cancel'))}</button><button class="btn pri" id="cgo">${esc(tr('cGo'))}</button></div>`;
+    d.querySelector('#cg').onchange = (e) => { g = gs.find((x) => x.key === e.target.value); mode = Object.keys(g.modes)[0]; draw(); };
+    d.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => { mode = b.dataset.m; draw(); }; });
+    d.querySelector('#cl').onchange = (e) => { d.querySelector('#cpw').style.display = e.target.checked ? '' : 'none'; };
+    d.querySelector('#cgo').onclick = async () => {
+      const lock = d.querySelector('#cl').checked, pass = d.querySelector('#cp').value.trim();
+      if (lock && !/^[A-Za-z0-9]{1,16}$/.test(pass)) { d.querySelector('#ce').textContent = errText('badPass'); return; }
+      try {
+        await dapp.table.create({ g: g.key, mode, name: d.querySelector('#cn').value.trim(), vis: d.querySelector('#cv').checked, lock, pass: lock ? pass : undefined, max: +d.querySelector('#cm').value });
+        dapp.storage.set('last', g.key).catch(() => {}); d.remove();
+      } catch (e) { d.querySelector('#ce').textContent = errText(e); }
+    };
+  };
+  draw();
+}
+
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-k]'); if (!b) return;
-  dapp.storage.set('last', b.dataset.k).catch(() => {});
-  dapp.children.open(b.dataset.k);
+  const b = e.target.closest('[data-k]');
+  if (b) { dapp.storage.set('last', b.dataset.k).catch(() => {}); dapp.children.open(b.dataset.k); return; }
+  const r = e.target.closest('[data-room]');
+  if (r) { join({ room: r.dataset.room, host: r.dataset.host }); return; }
+  if (e.target.closest('[data-back]') && table) { dapp.children.open(table.g, 'table'); return; }
+  if (e.target.closest('[data-leave]')) { dapp.table.leave().then(async () => { await loadTable(); renderBanner(); }); return; }
 });
-dapp.ready().then((info) => { lang = L[info.locale] ? info.locale : info.locale.startsWith('zh') ? 'zh-CN' : 'en'; render(); });
-dapp.on('children', render);
+$('#refresh').onclick = refresh;
+$('#create').onclick = createDialog;
+$('#join').onclick = () => { const c = $('#code').value.trim(); if (c) join(c); };
+$('#code').onkeydown = (e) => { if (e.key === 'Enter') $('#join').click(); };
+$('#fg').onchange = (e) => { fg = e.target.value; renderRooms(); };
+$('#fFree').onchange = (e) => { free = e.target.checked; renderRooms(); };
+
+dapp.ready().then(async (info) => {
+  const l = info.locale || 'en';
+  lang = L[l] ? l : l.startsWith('zh') ? 'zh-CN' : 'en';
+  await Promise.all([loadGames(), loadTable(), loadRooms()]);
+  render();
+  refresh();
+  setInterval(async () => { await loadRooms(); renderRooms(); }, 5000);
+});
+dapp.on('children', async () => { await loadGames(); render(); });
+dapp.on('rooms', async () => { await loadRooms(); renderRooms(); });
+dapp.on('table', async () => { await loadTable(); renderBanner(); renderRooms(); });
 </script>
 </body>
 </html>

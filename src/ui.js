@@ -228,6 +228,7 @@ const UI = {
     addEventListener('hashchange', () => this.route());
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { this.schedule(); this.netChanged(); } });
     setInterval(() => this.schedule(), 30000);
+    this.initPtt();
     this.route();
   },
   renderShell() {
@@ -240,7 +241,7 @@ const UI = {
       </aside>
       <section id="listPane"><header class="bar" id="listBar"></header><div id="listTools"></div><div id="threadList" class="scroll"></div></section>
       <section id="detailPane"><header class="bar" id="detailBar"></header><div id="detailBody" class="scroll"></div><div id="composerWrap"></div></section>
-      <section id="appPane"><header class="bar" id="appBar"></header><div id="appBody"></div></section>`;
+      <section id="appPane"><header class="bar" id="appBar"></header><div id="appWrap"><div id="appBody"></div><aside id="tablePanel"></aside></div></section>`;
     this.viewKey = null; this.compFor = null;
     if (typeof Apps !== 'undefined') Apps.unmount();
   },

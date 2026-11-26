@@ -217,6 +217,63 @@ const many = Array.from({ length: 9 }, (_, i) => ({ s: { ...st, t0: st.t0 + i } 
 ok(MS.ratings(many)[0].r === MS.ratings(many.slice(0, 5))[0].r, 'same pair counted at most 5×/day');
 }
 
+// ---- tables and mental poker (§17.11, §17.13) ----
+{
+ctx.Apps = { reg: {} };
+vm.runInContext(src('src/ec.js') + '\n' + src('src/rooms.js') + '\n;globalThis.__R={Ec,Rooms,modesOf,tableOwner,TB};', ctx);
+const { Ec, Rooms, modesOf, tableOwner } = ctx.__R, L = Ec.L;
+const k = () => (BigInt('0x' + crypto.randomBytes(40).toString('hex')) % (L - 1n)) + 1n;
+const inv = (x) => { let r = 1n, b = x % L, e = L - 2n; while (e > 0n) { if (e & 1n) r = (r * b) % L; b = (b * b) % L; e >>= 1n; } return r; };
+const pts = Ec.points('test/deck', 20);
+ok(pts.length === 20 && new Set(pts).size === 20 && pts.every((p) => Ec.valid(p)) && Ec.points('test/deck', 20).join() === pts.join(), 'card points: distinct, valid, deterministic');
+const a = k(), b = k(), ha = a.toString(16), hb = b.toString(16);
+ok(Ec.mul(Ec.mul(pts, ha), hb).join() === Ec.mul(Ec.mul(pts, hb), ha).join(), 'SRA encryption commutes');
+ok(Ec.mul(Ec.mul(pts, ha), inv(a).toString(16)).join() === pts.join(), 'k⁻¹ removes k');
+const ks = pts.map(() => k().toString(16));
+ok(Ec.mulEach(Ec.mulEach(pts, ks), ks.map((x) => inv(BigInt('0x' + x)).toString(16))).join() === pts.join(), 'per-card keys round-trip');
+let bad = 0; for (const f of [() => Ec.mul(pts, '0'), () => Ec.mul(['A'.repeat(43)], ha), () => Ec.mul(pts, 'xyz'), () => Ec.mulEach(pts, ks.slice(1))]) try { f(); } catch { bad++; }
+ok(bad === 4, 'zero key, bad point, bad scalar and length mismatch rejected');
+const addr = 'tab.' + 'c'.repeat(64);
+ok(JSON.stringify(Rooms.parseCode('0123456789abcdef@' + addr + '/Pw12')) === JSON.stringify({ room: '0123456789abcdef', host: addr, pass: 'Pw12' }) && Rooms.parseCode('0123456789abcdef@' + addr).pass === '' && !Rooms.parseCode('xyz@' + addr) && !Rooms.parseCode('0123456789abcdef@' + addr + '/bad pass'), 'invite codes');
+const md = modesOf({ modes: { ddz: { seats: 3 }, gd: { seats: 4, min: 2, bots: false }, Bad: { seats: 3 }, big: { seats: 9 } } });
+ok(Object.keys(md).join() === 'ddz,gd' && md.ddz.min === 3 && md.ddz.bots && md.gd.min === 2 && !md.gd.bots, 'game modes parsed and bounded');
+ctx.Apps.reg = { 'games.0123456789abcdef0123': { key: 'games.0123456789abcdef0123', slots: { game: { allow: [], table: true } } }, 'poker.0123456789abcdef0123': { key: 'poker.0123456789abcdef0123', parent: 'games.0123456789abcdef0123', slot: 'game' }, 'solo.0123456789abcdef0123': { key: 'solo.0123456789abcdef0123' } };
+ok(tableOwner('poker.0123456789abcdef0123') === 'games.0123456789abcdef0123' && tableOwner('games.0123456789abcdef0123') === 'games.0123456789abcdef0123' && tableOwner('solo.0123456789abcdef0123') === null, 'table owner resolution');
+const clean = Rooms.cleanTb({ g: 'poker.0123456789abcdef0123', mode: 'ddz', seats: ['a'.repeat(64), 'bot1', 'evil', null, 1, 2, 3, 4, 5, 6], bots: { bot1: 'B', hacker: 'x' }, scores: { ['a'.repeat(64)]: 5, bot1: 1.5 }, rounds: [{ n: 1, d: { bot1: 2 }, ok: ['zz'] }], voice: ['nope'] });
+ok(clean && clean.seats.length === 8 && clean.seats[1] === 'bot1' && clean.seats[2] === null && !clean.bots.hacker && clean.rounds[0].d.bot1 === 2 && !clean.rounds[0].ok.length && !clean.voice.length, 'table state from the host is sanitized');
+
+// game engines: bots play hands; results are zero-sum and a strict full-knowledge replay accepts every move
+const eng = (files, name) => { const c = vm.createContext({ console, Math, JSON, Error, Set, Map, Array, Object, Number, String }); for (const f of files) vm.runInContext(src('apps/' + f), c); return vm.runInContext(name, c); };
+const PK = ['poker/cards.js', 'poker/ddz.js', 'poker/gd.js', 'poker/sj.js'];
+const games = [['ddz', 3, eng(PK, 'DDZ')], ['gd', 4, eng(PK, 'GD')], ['tlj', 4, eng(PK, 'SJ')], ['zpy', 5, eng(PK, 'SJ')], ['tdh', 4, eng(['mahjong/mj.js'], 'MJ')]];
+for (const [mode, n, E] of games) {
+  let carry = null, good = 0; const H = 12;
+  for (let h = 1; h <= H; h++) {
+    try {
+      const G = E.init({ mode, n, hand: h, carry }), perm = [...Array(G.N).keys()];
+      for (let i = perm.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [perm[i], perm[j]] = [perm[j], perm[i]]; }
+      const seen = Array.from({ length: n }, () => new Set()), pub = new Set(), sync = () => { for (const [c, to] of G.rv) (to < 0 ? pub : seen[to]).add(c); };
+      const X = (si) => ({ pub: (c) => (pub.has(c) ? perm[c] : null), mine: (c) => (pub.has(c) || seen[si].has(c) ? perm[c] : null), strict: false });
+      const seedH = crypto.randomBytes(32).toString('hex'); E.dealt(G, seedH); sync();
+      const log = []; let steps = 0;
+      while (!E.over(G)) {
+        if (++steps > 3000) throw new Error('stuck');
+        const si = E.turn(G).find((s) => (E.auto && E.auto(G, s, X(s))) || E.bot(G, s, X(s)));
+        if (si === undefined) throw new Error('nobody can act');
+        const act = (E.auto && E.auto(G, si, X(si))) || E.bot(G, si, X(si));
+        for (const c of (E.shows ? E.shows(G, si, act) : act.cs) || []) pub.add(c);
+        E.apply(G, si, act, X(si)); log.push([si, act]); sync();
+      }
+      const r = E.over(G), G2 = E.init({ mode, n, hand: h, carry }), XS = { pub: (c) => perm[c], mine: (c) => perm[c], strict: true };
+      E.dealt(G2, seedH); for (const [si, act] of log) E.apply(G2, si, act, XS);
+      if (r.d.reduce((x, y) => x + y, 0) === 0 && JSON.stringify(E.over(G2).d) === JSON.stringify(r.d)) good++;
+      if (r.carry !== undefined) carry = r.carry;
+    } catch (e) { console.log('     ', mode, 'hand', h, e.message); }
+  }
+  ok(good === H, `${mode}: ${H} bot hands, zero-sum, strict replay agrees`);
+}
+}
+
 if (process.env.BENCH) {
   T.App.settings.storeMB = 4096; T.Store.enforceSoon = () => {};
   const N = +process.env.BENCH || 100000, sb = 'b'.repeat(64); T.App.joined.push(sb);

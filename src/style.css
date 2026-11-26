@@ -240,6 +240,41 @@ pre.spec{white-space:pre-wrap;font:12.5px/1.6 var(--mono);background:var(--bg2);
 .kv>span:first-child{color:var(--tx3)}
 .tabs .badge{height:16px;min-width:16px;font-size:10px}
 
+/* tables (§17.11) */
+#appWrap{flex:1;min-height:0;display:flex;position:relative}
+#appBody{min-width:0}
+#tablePanel{display:none;width:310px;flex:none;border-left:1px solid var(--line);background:var(--panel);flex-direction:column;min-height:0}
+#appWrap.withtable #tablePanel{display:flex}
+#appWrap.withtable.tpopen #tablePanel{display:none}
+.tpbtn{position:relative}.tpbtn .badge{position:absolute;top:-3px;right:-3px;height:15px;min-width:15px;font-size:9.5px}
+.tptop{padding:10px 12px;border-bottom:1px solid var(--line);max-height:58%;overflow:auto}
+.tph{display:flex;gap:4px;align-items:center;margin-bottom:6px}
+.tpsec{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--tx3);margin:12px 0 5px;display:flex;align-items:center;gap:6px}
+.seats{display:flex;flex-direction:column;gap:4px}
+.seat{display:flex;align-items:center;gap:6px;padding:5px 7px;border:1px solid var(--line);border-radius:9px;font-size:13px;background:var(--panel2)}
+.seat.me{border-color:color-mix(in srgb,var(--ac) 55%,var(--line))}
+.seat.empty{border-style:dashed;background:transparent}
+.seat .sn{width:16px;text-align:center;color:var(--tx3);font-size:11px}
+.seat .tag{flex:none}
+.ibtn.sm{width:22px;height:22px;font-size:12px}
+.botav{display:inline-grid;place-items:center;font-size:12px;background:var(--panel2);border-radius:50%}
+.vo{font-size:12px;opacity:.7}.vo.on{opacity:1;animation:vo 0.6s ease-in-out infinite alternate}
+@keyframes vo{to{transform:scale(1.25)}}
+.chips{display:flex;flex-wrap:wrap;gap:4px}.chip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);font-size:12px}
+.scores{display:flex;flex-direction:column;gap:3px}.okc{color:var(--ok)}.badc{color:var(--bad)}
+.round{padding:5px 0;border-top:1px solid var(--line)}
+.tpchat{flex:1;min-height:0;display:flex;flex-direction:column}
+#tpChat{flex:1;min-height:60px;padding:8px 12px;overflow:auto;font-size:13px}
+.cl{margin:3px 0;line-height:1.45;word-break:break-word}.cl .cn{color:var(--tx3);margin-right:6px;font-size:12px}.cl.me .cn{color:var(--ac)}
+.quick{display:flex;gap:4px;overflow-x:auto;padding:4px 10px}.quick button{flex:none;font-size:11.5px;padding:3px 8px;border-radius:99px;border:1px solid var(--line);background:var(--panel2);color:var(--tx2);cursor:pointer}
+.tpin{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}.tpin input{flex:1;min-width:0;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--tx);padding:0 10px}
+#pttBtn{touch-action:none;user-select:none;-webkit-user-select:none}
+.gmlist{display:flex;flex-direction:column;gap:6px;max-height:60vh;overflow:auto}.card.gm{display:flex;gap:10px;align-items:center;cursor:pointer;width:100%;color:var(--tx);font:inherit}.card.gm.on{border-color:var(--ac)}
+@media (max-width:1180px){
+  #appWrap.withtable #tablePanel{display:none;position:absolute;right:0;top:0;bottom:0;z-index:20;box-shadow:var(--sh);width:min(330px,92vw)}
+  #appWrap.withtable.tpopen #tablePanel{display:flex}
+}
+
 /* responsive */
 @media (max-width:1180px){
   #app{grid-template-columns:248px 1fr}

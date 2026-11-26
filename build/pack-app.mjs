@@ -32,7 +32,12 @@ const names = process.argv.slice(2).length ? process.argv.slice(2) : all;
 fs.mkdirSync(new URL('apps/dist/', root), { recursive: true });
 for (const name of names) {
   const man = JSON.parse(read(`apps/${name}/manifest.json`));
-  const html = read(`apps/${name}/index.html`);
+  /* shared code under apps/_lib is inlined with /*@include _lib/<file>*\/ (packages are single documents) */
+  const html = read(`apps/${name}/index.html`).replace(/\/\*@include ([\w./-]+)\*\//g, (_, p) => {
+    if (p.includes('..')) throw new Error('bad include ' + p);
+    const s = read('apps/' + p); if (/<\/script/i.test(s)) throw new Error(p + ' contains a closing script tag');
+    return s;
+  });
   let parent = man.parent || '';
   if (parent.startsWith('@')) parent = T.appKeyOf(parent.slice(1), pub);
   const pkg = { format: 'dandelion-app', v: 1, api: 1, ...man, parent, pub, html, created: Date.now() };

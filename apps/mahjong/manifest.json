@@ -1,0 +1,18 @@
+{
+  "name": "mahjong",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "🀄",
+  "title": { "en": "Mahjong", "zh-CN": "麻将", "zh-TW": "麻將" },
+  "desc": {
+    "en": "Chinese Mahjong (Tui Dao Hu): 136 tiles, chow/pung/kong, self-draw and discard wins with classic fans. The wall is shuffled by mental poker — no one, the host included, can peek at it.",
+    "zh-CN": "中国麻将·推倒胡：136 张，吃碰杠、自摸点炮，平胡、七对、碰碰胡、清一色等番型。心理扑克洗牌，包括房主在内谁都偷看不了牌墙。",
+    "zh-TW": "中國麻將·推倒胡：136 張，吃碰槓、自摸放槍，平胡、七對、碰碰胡、清一色等番型。心理撲克洗牌，包括房主在內誰都偷看不了牌牆。"
+  },
+  "parent": "@games",
+  "slot": "game",
+  "permissions": ["storage", "identity", "social", "rooms"],
+  "modes": {
+    "tdh": { "title": { "en": "Tui Dao Hu", "zh-CN": "推倒胡", "zh-TW": "推倒胡" }, "desc": { "en": "4 players · 136 tiles · chow, pung, kong", "zh-CN": "4 人 · 136 张 · 可吃碰杠", "zh-TW": "4 人 · 136 張 · 可吃碰槓" }, "seats": 4 }
+  }
+}

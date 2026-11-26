@@ -59,7 +59,19 @@
     users: { info: (pks) => call('users.info', { pks }) },
     events: { publish: (type, d) => call('events.publish', { type, d }), query: (q) => call('events.query', q || {}) },
     attest: { sign: (stmt) => call('attest.sign', { stmt }), verify: (items) => call('attest.verify', { items }) },
-    crypto: { hash: (v) => call('crypto.hash', { v }) },
+    crypto: {
+      hash: (v) => call('crypto.hash', { v }),
+      ecPoints: (label, n) => call('crypto.ecPoints', { label, n }),
+      ecMul: (pts, k) => call('crypto.ecMul', { pts, k }),
+      ecMulEach: (pts, ks) => call('crypto.ecMulEach', { pts, ks }),
+    },
+    table: {
+      get: () => call('table.get'), list: () => call('table.list'), refresh: () => call('table.refresh'),
+      create: (o) => call('table.create', o), join: (o) => call('table.join', typeof o === 'string' ? { code: o } : o), leave: () => call('table.leave'),
+      send: (d, to) => call('table.send', { d, to }), seat: (a, o) => call('table.seat', Object.assign({ a }, o || {})),
+      begin: () => call('table.begin'), end: (d, sum) => call('table.end', { d, sum }), agree: (hand, d) => call('table.agree', { hand, d }),
+      stash: { get: (k) => call('table.stash', { k }), set: (k, v) => call('table.stash', { k, v, set: true }) },
+    },
     rooms: {
       create: (o) => call('rooms.create', o), list: () => call('rooms.list'), join: (room, host) => call('rooms.join', { room, host }),
       send: (room, d, to) => call('rooms.send', { room, d, to }), leave: (room) => call('rooms.leave', { room }),

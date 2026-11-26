@@ -23,13 +23,14 @@ Object.assign(UI, {
     }).join('');
     const i = Apps.inst, sub = i && i.ck === v.chain.join('/') && i.title ? `<div class="sub ell">${esc(i.title)}</div>` : '';
     setHTML(bar, `<button class="ibtn mobile-only" data-act="menu">☰</button><div class="grow" style="min-width:0"><div class="crumb">${crumbs}</div>${sub}</div>
+      ${this.tableHere() ? `<button class="ibtn tpbtn" data-act="tbPanel" title="${t('tblPanel')}">💬${this.tpUnread ? `<span class="badge">${this.tpUnread}</span>` : ''}</button>` : ''}
       <button class="ibtn" data-act="appReload" title="${t('appReload')}">⟳</button>
       <button class="ibtn" data-go="#/apps/${v.chain[v.chain.length - 1]}" title="${t('appDetails')}">ⓘ</button>
       <button class="ibtn" data-act="appClose" title="${t('appClose')}">✕</button>`);
   },
   renderAppPane() {
     const v = this.v, body = $('#appBody'); if (!body) return;
-    this.renderAppBar();
+    this.renderAppBar(); this.renderTablePanel();
     const ck = v.chain.join('/');
     if (!Apps.chainOk(v.chain)) {
       Apps.unmount();
@@ -286,7 +287,7 @@ Object.assign(UI, {
         } catch (e) { toast(t('badAppFile', { name: safeName(at.n), e: errText(e) }), 'bad'); } finally { el.disabled = false; if (pg) pg.classList.add('hidden'); this.renderAll(); }
         return true;
       }
-      default: return false;
+      default: return this.tableAct(a, el);
     }
   },
 });

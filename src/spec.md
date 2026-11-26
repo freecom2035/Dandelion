@@ -482,6 +482,11 @@ JSON, ≤ 4 MiB:
 - `parent` (optional) is the key of the app this one installs *into*, and
   `slot` names the parent's slot. `slots` (optional, ≤ 8) declares which
   permissions sub-apps in each slot may receive. Nesting depth ≤ 3.
+  `slots[s].table: true` makes the parent a *table owner* (§17.11): sub-apps in
+  that slot play on tables that the parent owns.
+- `modes` (optional, ≤ 12) lists the game variants of a table game:
+  `{"ddz": {"title": {…}, "desc": {…}, "seats": 3, "min": 3, "bots": true}}`
+  (mode id matches the slot pattern, `1 ≤ min ≤ seats ≤ 8`, `bots` defaults to true).
 - **Signature**: `sig = Ed25519(sk_pub, SHA-256(utf8("dandelion-app/v1\n" + canonical(package without "sig"))))`
   (canonical JSON, §1.1). Clients MUST verify it before storing or running a package.
 - **Updates** are packages with the same key (so same publisher key) and a
@@ -552,14 +557,20 @@ toasts, title, in-app route, user names, `attest.verify`, `crypto.hash`.
 - The client sends `{t: "dapp-init", info}` plus a `MessagePort` once. Calls are
   `{id, m, p}` → `{id, r}` or `{id, e}`; notifications are `{ev, d}`
   (`ping`, which the SDK answers with `{pong}`; `route`, `visibility`, `theme`,
-  `events`, `room`, `rooms`, `children`).
+  `events`, `room`, `rooms`, `children`, `table`, `tmsg`).
 - Methods: `app.info`; `ui.toast {text, kind}`, `ui.title {text}`,
   `ui.route {path}` (path `^[A-Za-z0-9/_.=&%-]{0,200}$`, reflected in the URL);
   `storage.get/set/del/keys`; `identity.me`; `users.info {pks}`;
   `events.publish {type, d}` → event id; `events.query {type?, since?, author?, limit ≤1000}`;
   `attest.sign {stmt}` → `{pk, sig}`; `attest.verify {items: [{pk, sig, stmt}] ≤500}` → `[bool]`;
   `crypto.hash {v}` → hex SHA-256 of canonical JSON; `rooms.create/list/join/send/leave`;
-  `children.list`, `children.open {key, path}`; `platform.openApps`.
+  `children.list`, `children.open {key, path}`; `platform.openApps`;
+  tables (§17.11): `table.get`, `table.list`, `table.refresh`, `table.create {g, mode, name, vis, lock, pass, max}`,
+  `table.join {code} | {room, host, pass}`, `table.leave`, `table.send {d, to?}`,
+  `table.seat {a: sit|stand|ready, s, on}`, `table.begin`, `table.end {d, sum}`,
+  `table.agree {hand, d}`, `table.stash {k, set?, v?}`;
+  mental poker (§17.13): `crypto.ecPoints {label, n ≤ 512}`, `crypto.ecMul {pts, k}`,
+  `crypto.ecMulEach {pts, ks}` (≤ 512 points per call, ≤ 60000 points/min per app).
 - Routes: `#/apps` (App Center), `#/a/<k1>/<k2>…:<path>` (an app chain; the
   last key runs and must be a child of the previous one).
 - Limits (reference): 3000 calls/min per instance, 30 publishes/min, 60
@@ -577,7 +588,7 @@ Small real-time groups (≤ 16) in a star topology through the host. Messages
 are sent with `noReply` except `join`. The sender identity is the public key
 in the NKN source address (`id.pk`), which NKN authenticates.
 
-- `beacon {app, room: hex16, name, n, max, meta, host: addr, hop: 0|1}` — the
+- `beacon {app, room: hex16, name, n, max, meta, host: addr, hop: 0|1, tb?}` — the
   host announces an open room every 15 s to ≤ 8 peers with `app1`, and also sends
   its open-room beacons straight to an `app1` peer right after a `hello` exchange
   with it (at most once per 15 s per peer). A receiver
@@ -590,6 +601,14 @@ in the NKN source address (`id.pk`), which NKN authenticates.
   all other members, adding `from`); `msg {from, d}` (host → guest);
   `peers {members}`; `leave`; `close`; `ka` (keepalive every 10 s; a member
   silent for 35 s is dropped). `canonical(d)` ≤ 32 KiB.
+- Tables (§17.11) add: `tb {g, mode, seats, sat, play, lock}` in beacons;
+  `join {pw?}` and `deny {e: "password"}`; `welcome {tb, chat}`;
+  `tb {tb}` (host → guests, full table state on every change); `ctl {c}`
+  (guest → host requests); `chat {x}` / `chat {from, x, at}`; `vo {q, f}` /
+  `vo {from, q, f}` (voice, §17.12); `msg {g, …}` (game messages carry the
+  table's current game key and are dropped by other games);
+  `q {apps: [key ≤ 8]}` → `list {rooms: [beacon ≤ 40]}` (ask a peer which rooms
+  it knows, used by the plaza's refresh).
 - Room traffic has its own per-source budget (reference 900/min) instead of
   the 240/min limit of §8. Relay tabs cannot hold rooms.
 
@@ -644,6 +663,95 @@ a real-time race on the same board. Its results are verifiable by anyone:
    identities. Clients therefore offer a "trust network only" view that counts
    only matches whose players are `known`/`trusted` locally (§13.1). There is no
    trusted clock either: `t0` is the host's claim.
+
+### 17.11 Tables (persistent game rooms)
+
+A *table* is a room (§17.7) owned by a table owner app (the Game Hall) rather
+than by a game. The same group of people can switch games and modes without
+leaving it. The platform, not the game, keeps everything around the game.
+
+- **State** (host-authoritative, sent as `tb`): `g` (game app key), `mode`,
+  `seats` (≤ 8; a user pk, a bot id `bot1`…`bot8`, or null), `min`, `bots`
+  (id → name), `ready`, `away`, `play` (current hand number, 0 = idle), `hand`,
+  `scores` (seat id → total), `rounds` (≤ 30 recent results), `voice`, `mute`,
+  `name`, `vis`, `lock`, `max` (members including spectators, ≤ 16), `host`,
+  `members`, `rev`. Members who are not seated are spectators: they see the
+  game and can chat and talk.
+- **Requests** (`ctl.c.a`): anyone: `sit {s}`, `stand`, `ready {on}`, `voice {on}`,
+  `agree {hand, h}`; host only: `bot {s, name}`, `unbot {s}`, `kick {pk}`,
+  `mute {pk, on}`, `game {g, mode}`, `opts {name, vis, lock, pass, max}`, `reset`.
+  Seat changes, bots and game switches are refused during a hand.
+- **Switching games** (`game`): `g` must be an installed child of the owner in a
+  table slot and `mode` one of its `modes`. Humans keep their seats first, then
+  bots if the new mode allows them; extra players become spectators. Every
+  member's client then opens the new game (`#/a/<owner>/<g>:table`). A member
+  without that game installed is asked to install it.
+- **Hands**: the host's game calls `table.begin` (needs `min` seated, increments
+  `hand`) and later `table.end {d, sum}`: `d` = seat id → integer score change,
+  `sum` a short text. The round is stored with `players`, `h = SHA-256(canonical(d))`,
+  `ok = [host]` and `bot` (true if a bot played; such rounds are for fun only).
+  Each other player's game calls `table.agree {hand, d}` after verifying the hand
+  itself; the platform sends `agree` with the hash, and the host adds it to `ok`
+  only if it matches. Players who leave during a hand are marked `away`; their
+  seats are freed when it ends.
+- **Visibility**: `vis: false` tables are never beaconed or listed; they can only be
+  joined with the invite code `room@hostaddr[/pass]`. `lock: true` tables need the
+  password (1–16 letters or digits, sent as `join.pw`) and are shown with a 🔒.
+- **Lifetime**: a table belongs to the host's client. It closes when the host
+  leaves, or when no app of the owner's chain has been running for 15 s on the
+  host. Guests that stop the game stay members until they leave. One table per
+  client. Chat (≤ 500 chars, last 80 kept, 30 messages/min per member) lives
+  with the table; a joiner gets the last 30.
+- **Stash**: `table.stash` keeps ≤ 4 MiB of app data per table in the local
+  client's memory, so a game can resume after its frame is reloaded or the game
+  is switched back. It is never sent anywhere.
+
+### 17.12 Voice
+
+Push-to-talk (default) or open mic with a level gate. Audio is Opus encoded
+with WebCodecs (48 kHz mono, ~20 kbit/s). Packets are batched every ~200 ms into
+`vo {q, f: [base64 packet ≤ 400 bytes] ≤ 30}` and relayed by the host to every
+member in `tb.voice`. Nobody connects directly, so no IP address is exposed;
+the price is about one second of delay. The host can mute members (chat and
+voice). Everything (microphone, encoder, decoders, audio context) is released
+when the user leaves voice or the table.
+
+### 17.13 Fair card and tile games (mental poker)
+
+The built-in *Chinese Poker* (Dou Dizhu, Guandan, Tractor, Find Friends) and
+*Mahjong* (Tui Dao Hu) deal with the commutative SRA scheme over the Ed25519
+group, so no player, the host included, can see or arrange the deck.
+
+1. **Cards** are `N` fixed points `P_i = ecPoints("<game>/<mode>", N)`, derived by
+   hashing to the curve (cofactor cleared), so nobody knows discrete logs between
+   them. `ecMul(pts, k)` returns `k·P` for each point (`k` a non-zero scalar mod ℓ in
+   big-endian hex; points are 32-byte canonical encodings in base64url and are
+   rejected if invalid or of small order).
+2. **Shuffle**: in seat order each player multiplies every point by a secret
+   `a`, shuffles, and passes the deck on. **Lock**: in seat order each player
+   removes `a` (`a⁻¹`) and applies a fresh key per position `k_j`. The final deck is
+   `D_j = (Π k_j) · P_π(j)`. All intermediate decks are in the log, so they can be
+   checked at the end.
+3. **Dealing** a position `j` to seat `s`: every other seat releases its `k_j`;
+   only `s` applies its own. A public card (kitty, played card, discarded tile)
+   gets every key. The engine decides which positions are owed to whom; clients
+   release keys only when the deterministic engine says so.
+4. **Log**: the host orders actions into a log `{h, i, f, a}`; every client
+   replays the log through the same deterministic engine and rejects invalid
+   moves. Played cards carry the actor's keys for those positions (`a.show`).
+5. **Audit**: at the end every seat reveals `a` and all `k_j`. Each client
+   re-runs both passes, checks that every released key matches, that the full
+   decryption is a permutation of the deck, and replays the hand with all
+   cards known (follow-suit, tributes and claims are checked strictly). Only
+   then does it call `table.agree`. A seat caught cheating is named; the hand is
+   void if a seat stays away for 60 s.
+6. **Trust model**: the host orders actions and runs bots, so it can delay or
+   drop messages, but it cannot see others' cards. Log entries are not signed:
+   each client checks that every entry in its own name is one it sent, and
+   refuses to agree otherwise, so a forged move shows up as a missing `ok`. Collusion
+   between players (sharing hands over another channel) cannot be prevented by
+   cryptography. Turn timers are local: a player who runs out of time is put on
+   autoplay.
 
 ## 18. Upgrading from Dandelion BBS 1.x
 
