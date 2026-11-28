@@ -233,15 +233,16 @@ const Net = {
     }
     const lists = shuffle([...groups.values()]).map((l) => l.sort((a, b) => score(b) - score(a)));
     const man = lists.findIndex((l) => l[0].src === 'manual'); if (man > 0) lists.unshift(lists.splice(man, 1)[0]);
-    const cands = [];
-    for (let i = 0; cands.length < 3 && lists.some((l) => l.length > i); i++) for (const l of lists) if (l[i] && cands.length < 3) cands.push(l[i]);
+    /* with no live peer at all, try many candidates at once: most addresses on the topic may be long gone */
+    const cands = [], max = this.active().length ? 3 : 12;
+    for (let i = 0; cands.length < max && lists.some((l) => l.length > i); i++) for (const l of lists) if (l[i] && cands.length < max) cands.push(l[i]);
     for (const p of cands) this.hello(p.addr);
   },
   async hello(addr) {
     const p = this.addPeer(addr, 'dial') || this.peers.get(addr); if (!p || p.dialing || !this.up()) return false;
     p.dialing = true;
     try {
-      const r = await this.req(addr, this.helloMsg(), 12000);
+      const r = await this.req(addr, this.helloMsg(), p.seen ? 12000 : 8000);
       if (r.t !== 'hello') throw new Error('bad hello');
       const was = p.live > Date.now() - C.LIVE_MS;
       this.markOk(p, r); p.out = true; this.addPeers(r.peers, 'pex', addr);
@@ -475,13 +476,18 @@ const Net = {
     if (!this.ready()) return;
     try {
       let count = 0; try { count = await this.c.getSubscribersCount(C.TOPIC); } catch { /* ignore */ }
-      const off = count > 300 ? randInt(count - 200) : 0;
-      const r = await this.c.getSubscribers(C.TOPIC, { offset: off, limit: 200, txPool: true });
-      const list = [...toArr(r.subscribers), ...toArr(r.subscribersInTxPool)];
-      const n = this.addPeers(list, 'topic');
-      this.layer.topic = { at: Date.now(), n: list.length, added: n };
+      /* up to 1000 subscribers are read in full (live peers may be anywhere in the list), beyond that a random window */
+      const offs = count > 1000 ? [randInt(count - 200)] : Array.from({ length: Math.max(1, Math.ceil(count / 200)) }, (_, i) => i * 200);
+      let total = 0, n = 0;
+      for (const [i, off] of offs.entries()) {
+        const r = await this.c.getSubscribers(C.TOPIC, { offset: off, limit: 200, txPool: i === 0 });
+        const list = [...toArr(r.subscribers), ...(i === 0 ? toArr(r.subscribersInTxPool) : [])];
+        total += list.length; n += this.addPeers(list, 'topic');
+        if (n && i === 0) this.dialSome();
+      }
+      this.layer.topic = { at: Date.now(), n: total, added: n }; this.topicErrs = 0;
       if (n) this.dialSome();
-    } catch (e) { this.layer.topic = { at: Date.now(), err: str(e && e.message, 160) }; }
+    } catch (e) { this.layer.topic = { at: Date.now(), err: str(e && e.message, 160) }; this.topicErrs = (this.topicErrs || 0) + 1; }
     UI.netChanged();
   },
   async subscribeTopic(force) {
@@ -560,15 +566,18 @@ const Net = {
     const act = this.active(), out = act.filter((p) => p.out);
     /* keepalive only for peers we dialled; inbound peers keep themselves alive, so cost stays flat when we are popular */
     for (const p of out.slice(0, 16)) if (now - (p.ping || 0) > 60000 && now - p.live > 50000) { p.ping = now; this.hello(p.addr); }
-    if (out.length < C.TARGET_PEERS && now - this.lastDial > 6000) this.dialSome();
+    if (out.length < C.TARGET_PEERS && now - this.lastDial > (act.length ? 6000 : 3000)) this.dialSome();
     this.lonelySince = act.length ? 0 : this.lonelySince || now;
     if (now - this.lastDecay > 600e3) { this.lastDecay = now; for (const p of this.peers.values()) if (p.use) p.use = Math.floor(p.use / 2); }
     const syncGap = Gov.hidden() ? 120000 : 45000;
     if (act.length && now - this.lastSync > syncGap) { this.lastSync = now; const c = this.pick(1); if (c.length) this.sync(Math.random() < 0.7 ? c[0] : act[randInt(act.length)].addr); }
     Tabs.send({ t: 'net', n: act.length, st: this.state });
-    if (now - this.lastTopic > (act.length < 2 ? 3 : 15) * 60000) this.discoverTopic();
+    /* while lonely, a failed lookup (slow RPC node, flaky mobile network) is retried soon */
+    const topicGap = act.length < 2 ? (this.topicErrs ? Math.min(180e3, 20e3 * 2 ** (this.topicErrs - 1)) : 180e3) : 900e3;
+    if (now - this.lastTopic > topicGap) this.discoverTopic();
     if (App.settings.rdv && !this.visiting && now - this.onlineAt > 15000) {
-      const gap = act.length < 2 ? (this.lastVisit ? 8 * 60000 : 0) : 45 * 60000 + randInt(30 * 60000);
+      const rdvErr = this.layer.rdv && this.layer.rdv.err;
+      const gap = act.length < 2 ? (!this.lastVisit ? 0 : !act.length && rdvErr ? 30000 : 8 * 60000) : 45 * 60000 + randInt(30 * 60000);
       if (now - this.lastVisit > gap) this.visitRdv();
     }
     if (Store.pend.size && act.length && now - (this.lastFlush || 0) > 20000) { this.lastFlush = now; this.flushPending(); }
