@@ -356,7 +356,7 @@ const Apps = {
     return out.sort((x, y) => y.r.t - x.r.t).slice(0, 6);
   },
   async fetchAtt(rec, a, onProg) {
-    const bytes = await Blobs.plain(a, rec.b, Blobs.hintsOf(rec), onProg);
+    const bytes = await Blobs.plain(a, rec.b, Blobs.hintsOf(rec, a), onProg);
     const p = await this.parse(bytes);
     const m = this.metaOf(p); m.size = bytes.length;
     this.meta.set(a.h, m); if (this.meta.size > 500) this.meta.delete(this.meta.keys().next().value);

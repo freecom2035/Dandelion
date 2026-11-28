@@ -330,7 +330,7 @@ const Net = {
         }
         case 'bget':
           if (!Gov.take('bget:' + src, 40) || !Gov.take('bget', Gov.hidden() ? 90 : 240) || !Gov.take('serve', Gov.serveRate(), Number.isSafeInteger(m.l) ? m.l : 0)) return busy();
-          return J(await Blobs.serve(m));
+          return J(await Blobs.serve(m, src));
         case 'peers': return J({ t: 'peers', peers: this.sample(20) });
         case 'ann': this.onAnn(m, src); return false;
         case 'beacon': Rooms.onBeacon(m, src); return false;

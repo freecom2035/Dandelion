@@ -6,7 +6,7 @@
 const REPO_URL = 'https://github.com/freecom2035/Dandelion';
 const C = {
   DP: 1,
-  APP: 'dandelion-html/2.2.3',
+  APP: 'dandelion-html/2.2.4',
   CAPS: ['ev1', 'sum2', 'blob1', 'pex1', 'rdv1', 'app1'],
   TOPIC: 'dandelion-bbs-v1',
   SUB_DURS: [400000, 100000, 65535],
@@ -701,7 +701,7 @@ const notifList = memo(() => {
 
 /* ---------- blobs ---------- */
 const Blobs = {
-  urls: new Map(), inflight: new Map(), mem: new Map(), total: 0, metaCount: 0, miss: new Map(),
+  urls: new Map(), inflight: new Map(), mem: new Map(), total: 0, metaCount: 0, miss: new Map(), relayAt: new Map(),
   async init() {
     const ms = await DB.all('bmeta'); this.total = ms.reduce((s, m) => s + (m.s || 0), 0); this.metaCount = ms.length;
     const now = Date.now(); for (const [h, at] of await kvGet('blobMiss', [])) if (now - at < 864e5) this.miss.set(h, at);
@@ -779,14 +779,17 @@ const Blobs = {
     const worker = async () => {
       for (;;) {
         const i = next(); if (i < 0) return;
-        let ok = false, busy = 0;
+        let ok = false, busy = 0, later = 0;
         for (let a = 0; a < 8 && !ok; a++) {
           const live = srcs.filter((s) => !bad.has(s)); if (!live.length) break;
           const src = live[rr++ % live.length], o = i * CH, l = Math.min(CH, size - o);
           try {
             const r = await Net.req(src, { t: 'bget', h, o, l }, on.has(src) ? wait : Math.min(wait, 10000));
             if (r.t === 'err' && r.e === 'busy') { if (++busy <= 6) a--; await sleep(1500 + Math.random() * 1500); continue; }
-            if (r.t === 'bno' || r.t !== 'bdat' || r.h !== h || r.o !== o || r.s !== size || typeof r.d !== 'string') { bad.add(src); continue; }
+            /* "not here" does not use up a try: the peer is dropped (or, while it fetches the blob itself, asked
+               again later) and its hints join the sources */
+            if (r.t === 'bno') { if (r.f === 1 && ++later <= 12) await sleep(2500); else bad.add(src); a--; if (Array.isArray(r.alt)) for (const x of r.alt.slice(0, 6)) if (typeof x === 'string' && ADDR.test(x) && x !== Net.addr && !srcs.includes(x) && srcs.length < 24) srcs.push(x); continue; }
+            if (r.t !== 'bdat' || r.h !== h || r.o !== o || r.s !== size || typeof r.d !== 'string') { bad.add(src); continue; }
             const d = unb64(r.d); if (d.length !== l) { bad.add(src); continue; }
             buf.set(d, o); done.add(i); got += l; ok = true; onProg && onProg(got / size);
           } catch { slow.set(src, (slow.get(src) || 0) + 1); if (slow.get(src) >= (on.has(src) ? 2 : 1)) bad.add(src); await sleep(300); }
@@ -799,7 +802,34 @@ const Blobs = {
     await this.put(h, buf, 0);
     return buf;
   },
-  hintsOf(rec) { const f = Store.from.get(rec.id); return [...new Set([...(f ? [f] : []), ...Net.addrsOf(rec.a)])]; },
+  /* where a post's attachment can be fetched: the uploader's own address in the attachment (`o`), the peer that
+     delivered the post, the author's known addresses */
+  originOf(a) { return a && Array.isArray(a.o) ? a.o.filter((x) => typeof x === 'string' && ADDR.test(x) && x !== Net.addr).slice(0, 2) : []; },
+  hintsOf(rec, a) { const f = Store.from.get(rec.id); return [...new Set([...this.originOf(a), ...(f ? [f] : []), ...Net.addrsOf(rec.a)])]; },
+  /* peers likely to hold a blob we lack, sent back with `bno` so the asker can go on looking */
+  refsOf(h) {
+    if (!this._alt || this._alt.v !== Store.ver) {
+      const m = new Map();
+      for (const r of Store.ev.values()) if (r.c && (r.k === 'post' || r.k === 'reply')) for (const a of attsOf(r.c)) { if (!m.has(a.h)) m.set(a.h, []); m.get(a.h).push([r, a]); }
+      this._alt = { v: Store.ver, m };
+    }
+    return this._alt.m.get(h) || [];
+  },
+  altOf(h) {
+    const out = new Set();
+    for (const [r, a] of this.refsOf(h)) for (const x of this.hintsOf(r, a)) { if (out.size >= 6) break; out.add(x); }
+    return [...out];
+  },
+  /* NKN cannot always deliver between two given peers, so a peer asked for a blob it lacks but knows the
+     holders of fetches it itself (a pull-through cache) and tells the asker to come back */
+  relayFor(h, alt, src) {
+    if (this.inflight.has(h)) return true;
+    const refs = this.refsOf(h), now = Date.now();
+    if (!refs.length || now - (this.relayAt.get(h) || 0) < 60000 || [...this.relayAt.values()].filter((t) => now - t < 30000).length >= 3) return false;
+    this.relayAt.set(h, now); if (this.relayAt.size > 200) this.relayAt.delete(this.relayAt.keys().next().value);
+    this.fetch(h, refs[0][1].s, alt.filter((x) => x !== src), null, false).catch(() => {});
+    return true;
+  },
   async plain(att, b, hints, onProg) {
     let bytes = await this.getBytes(att.h);
     if (!bytes) bytes = await this.fetch(att.h, att.s, hints, onProg);
@@ -815,9 +845,12 @@ const Blobs = {
     if (this.urls.size > 400) { let i = 0; for (const [k, v] of this.urls) { URL.revokeObjectURL(v); this.urls.delete(k); if (++i >= 100) break; } }
     return u;
   },
-  async serve(m) {
+  async serve(m, src) {
     if (typeof m.h !== 'string' || !HEX64.test(m.h) || !Number.isSafeInteger(m.o) || !Number.isSafeInteger(m.l) || m.o < 0 || m.l <= 0 || m.l > 131072) return { t: 'err', e: 'bad' };
-    const b = (await this.getBytes(m.h)) || (await Upd.bytes(m.h)); if (!b) return { t: 'bno', h: m.h };
+    const b = (await this.getBytes(m.h)) || (await Upd.bytes(m.h)); if (!b) {
+      const alt = this.altOf(m.h); if (!alt.length) return { t: 'bno', h: m.h };
+      return this.relayFor(m.h, alt, src) ? { t: 'bno', h: m.h, alt, f: 1 } : { t: 'bno', h: m.h, alt };
+    }
     return { t: 'bdat', h: m.h, o: m.o, s: b.length, d: b64(b.subarray(m.o, m.o + m.l)) };
   },
 };
@@ -841,7 +874,7 @@ const Rep = {
         if (!Net.active().length) { this.seen.clear(); this.q.length = 0; break; }
         if (Blobs.total > App.settings.cacheMB * 1048576 * 0.8) break;
         const { a, id } = this.q.shift();
-        try { if (!(await Blobs.has(a.h))) { const r = Store.ev.get(id); await Blobs.fetch(a.h, a.s, r ? Blobs.hintsOf(r) : [], null, false); } } catch { /* try later */ }
+        try { if (!(await Blobs.has(a.h))) { const r = Store.ev.get(id); await Blobs.fetch(a.h, a.s, r ? Blobs.hintsOf(r, a) : [], null, false); } } catch { /* try later */ }
         await sleep(Gov.hidden() ? 2000 : 400);
       }
     } finally { this.busy = false; }

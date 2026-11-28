@@ -182,6 +182,7 @@ async function prepareAttachment(file, b) {
   const att = { h, n: name, m: str(mime, 80), s: stored.length };
   if (iw && ih) { att.iw = iw; att.ih = ih; }
   if (hint) att.app = hint;
+  if (ADDR.test(Net.addr || '')) att.o = [Net.addr];
   return { att, prev };
 }
 
@@ -421,7 +422,7 @@ const UI = {
       const rec = Store.ev.get(el.dataset.e); if (!rec) continue;
       const a = attsOf(rec.c).find((x) => x.h === el.dataset.h); if (!a) continue;
       const st = el.querySelector('.st');
-      Blobs.url(a, rec.b, Blobs.hintsOf(rec), (p) => { if (st) st.textContent = Math.round(p * 100) + '%'; })
+      Blobs.url(a, rec.b, Blobs.hintsOf(rec, a), (p) => { if (st) st.textContent = Math.round(p * 100) + '%'; })
         .then((u) => {
           for (const x of document.querySelectorAll(`.im[data-h="${a.h}"]`)) {
             x.classList.remove('loading'); delete x.dataset.err;
@@ -559,7 +560,7 @@ const UI = {
     const pg = el.parentElement.querySelector('.prog');
     pg.classList.remove('hidden'); el.disabled = true;
     try {
-      const pt = await Blobs.plain(a, rec.b, Blobs.hintsOf(rec), (p) => { pg.firstChild.style.width = Math.round(p * 100) + '%'; });
+      const pt = await Blobs.plain(a, rec.b, Blobs.hintsOf(rec, a), (p) => { pg.firstChild.style.width = Math.round(p * 100) + '%'; });
       download(safeName(a.n), new Blob([pt], { type: 'application/octet-stream' }));
     } catch (e) { toast(errText(e), 'bad'); } finally { el.disabled = false; pg.classList.add('hidden'); }
   },

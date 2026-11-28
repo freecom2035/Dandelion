@@ -159,6 +159,9 @@ Reserved for future use: `edit`, `poll`, `vote`, `report`, `link`, `key`.
 ```
 
 - `s` = exact blob byte length. `iw`/`ih` optional (images).
+- `o` (optional): up to 2 NKN addresses of the uploader at the time of posting
+  (`<identifier>.<pk64>`). Only a hint of where to fetch the blob (§6); old
+  clients ignore it.
 - `app` (optional, `.dapp` files): `{k: app key, v: version, p?: parent key,
   t: title, d?: description, i?: icon, f?: inherits}` copied from the package when it is
   attached (`t`/`d` keep the package's locale map, each text ≤ 60 / ≤ 160
@@ -202,12 +205,22 @@ Reserved for future use: `edit`, `poll`, `vote`, `report`, `link`, `key`.
 - Receivers MUST verify the full hash before storing or displaying.
 - Peers SHOULD keep blobs they authored (pinned) and cache blobs they fetched.
   The reference client also pre-fetches attachments of boards the user joined.
-- Sources, in order: hinted peers we are connected to (the peer that delivered
-  the event, the author's known addresses `*.<author pk>`), other connected
+- Sources, in order: hinted peers we are connected to (the attachment's `o`,
+  the peer that delivered the event, the author's known addresses
+  `*.<author pk>`), other connected
   peers, then hints we are not connected to. When none holds the blob, a
   user-initiated fetch asks up to 24 recently seen, unconnected peers in
   parallel (`bget` with `l = 1`) and downloads from those answering `bdat`.
   Background pre-fetch does not do this.
+- A peer answering `bno` MAY add `alt`: up to 6 addresses it believes hold the
+  blob (the `o`, delivering peer and author addresses of events it has that
+  reference it). The asker adds them to its sources. A `bno` does not count as
+  a failed try, so many peers without the blob cannot exhaust the retries.
+- NKN cannot always deliver between two given peers. A peer that lacks a blob
+  but has `alt` for it MAY fetch it itself (a pull-through cache, unpinned)
+  and answer `bno {h, alt, f: 1}`: the asker SHOULD ask that peer again a few
+  seconds later instead of dropping it. The reference client relays at most 3
+  blobs per 30 s and retries a failed relay after 60 s.
 
 ## 7. Transport (NKN)
 
@@ -285,7 +298,7 @@ and an unsupported `dp` with `{dp:1,t:"err",e:"dp"}`. Unknown fields MUST be ign
 | `dsum {b, from}` | `dsum {d: {day: [count, xor]}}` | per-day digests of scope `b` for days ≥ `from` |
 | `ids {q: [[scope, day, prefix]] ≤40}` | `ids {d: {"scope\|day\|prefix": [id...]}}` | ids of that day whose hex starts with `prefix` (0–2 hex chars). ≤ 5000 ids per reply; omitted keys = not answered |
 | `get {ids[] ≤200}` | `evs {evs[]}` | reply SHOULD be ≤ 512 KiB; truncated replies are fine |
-| `bget {h, o, l ≤131072}` | `bdat {h, o, s, d:b64}` or `bno {h}` | `s` = total blob size |
+| `bget {h, o, l ≤131072}` | `bdat {h, o, s, d:b64}` or `bno {h, alt?, f?}` | `s` = total blob size |
 | `peers {}` | `peers {peers[]}` | |
 | `ann {peers[], evs[]?}` | none | announcement, mainly for mailboxes (§10.3) |
 | `beacon {...}`, `room {...}` | see §17.7 | app rooms; only sent to peers advertising `app1` |
