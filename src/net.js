@@ -192,9 +192,21 @@ const Net = {
     const recent = [...this.peers.values()].filter((p) => !(p.live > now - C.LIVE_MS) && p.seen > now - 7 * 864e5).sort((a, b) => b.seen - a.seen).map((p) => p.addr);
     return [...live, ...recent].slice(0, n);
   },
+  /* addresses we know for an identity (its devices), most recently seen first: a post's author holds its files */
+  addrsOf(pk, n = 3) {
+    if (typeof pk !== 'string' || pk === App.me.pk) return [];
+    return [...this.peers.values()].filter((p) => this.pkOf(p.addr) === pk).sort((a, b) => (b.live || 0) - (a.live || 0) || (b.seen || 0) - (a.seen || 0)).slice(0, n).map((p) => p.addr);
+  },
+  /* peers we are not connected to right now: seen in the last week, or introduced and not yet failed */
+  recent(n) {
+    const now = Date.now();
+    return [...this.peers.values()].filter((p) => !(p.live > now - C.LIVE_MS) && (p.seen > now - 7 * 864e5 || (!p.seen && !p.fails)) && (this.bad.get(p.addr) || 0) < 50).sort((a, b) => b.seen - a.seen).slice(0, n).map((p) => p.addr);
+  },
+  /* connected hints first, then other live peers, then hints we are not connected to (they may be offline and only time out) */
   blobSources(hints) {
-    const act = this.active().sort((a, b) => b.live - a.live).map((p) => p.addr);
-    return [...new Set([...(hints || []).filter((h) => ADDR.test(h)), ...act])].slice(0, 12);
+    const act = this.active().sort((a, b) => b.live - a.live).map((p) => p.addr), on = new Set(act);
+    const hs = [...new Set((hints || []).filter((h) => ADDR.test(h)))].slice(0, 8);
+    return [...new Set([...hs.filter((h) => on.has(h)), ...act.filter((a) => !hs.includes(a)).slice(0, 12 - hs.length), ...hs.filter((h) => !on.has(h))])];
   },
   markOk(p, r) {
     p.live = p.seen = Date.now(); p.fails = 0; p.next = 0;

@@ -160,7 +160,7 @@ Reserved for future use: `edit`, `poll`, `vote`, `report`, `link`, `key`.
 
 - `s` = exact blob byte length. `iw`/`ih` optional (images).
 - `app` (optional, `.dapp` files): `{k: app key, v: version, p?: parent key,
-  t: title, d?: description, i?: icon}` copied from the package when it is
+  t: title, d?: description, i?: icon, f?: inherits}` copied from the package when it is
   attached (`t`/`d` keep the package's locale map, each text ≤ 60 / ≤ 160
   chars). It is an untrusted hint that lets clients show the app's name and
   "installed / update / older" without downloading. The package itself is
@@ -202,6 +202,12 @@ Reserved for future use: `edit`, `poll`, `vote`, `report`, `link`, `key`.
 - Receivers MUST verify the full hash before storing or displaying.
 - Peers SHOULD keep blobs they authored (pinned) and cache blobs they fetched.
   The reference client also pre-fetches attachments of boards the user joined.
+- Sources, in order: hinted peers we are connected to (the peer that delivered
+  the event, the author's known addresses `*.<author pk>`), other connected
+  peers, then hints we are not connected to. When none holds the blob, a
+  user-initiated fetch asks up to 24 recently seen, unconnected peers in
+  parallel (`bget` with `l = 1`) and downloads from those answering `bdat`.
+  Background pre-fetch does not do this.
 
 ## 7. Transport (NKN)
 
@@ -553,15 +559,18 @@ JSON, ≤ 4 MiB:
   higher version. Clients MUST ask the user before installing third-party
   updates. If the update requests new permissions, those MUST be confirmed
   separately. The reference client keeps one previous version for rollback.
-- **Forks** (`replaces`, optional): up to 4 app keys this app takes over from,
-  e.g. a community fork of an abandoned app. Only the original key can update
-  an app, so a fork is always a different app (own key, data, scope, rooms and
-  tables). Anyone can claim `replaces`, so clients MUST NOT act on it without
-  the user: they show it with the fork's publisher, never count it as an
-  update, and ask whether to take over. On takeover the client records
-  `old → new`, MAY copy the old app's local data if the user asks, and, once
-  the old app is uninstalled, treats `parent = old` as `parent = new` (child
-  apps move instead of being removed). Old clients ignore the field.
+- **Lineage** (`inherits`, optional): up to 8 app keys whose data this app can
+  import, e.g. a new app built by someone else on top of an open-source or
+  documented app. Only the original key can update an app, so such an app is
+  always a separate app (own key, data, scope, rooms and tables) that lives side
+  by side with the original. Anyone can claim `inherits`, so it grants nothing
+  by itself: clients never treat it as an update and copy data only when the
+  user picks the source (at install, or later from the app page). Importing
+  copies `appdata` of the source into the new app (replacing what the new app
+  had); the source app and its data are untouched. Clients SHOULD show related
+  apps on the app page — what it inherits from, what inherits from it, and
+  others inheriting the same source, installed or only seen in posts — so
+  users find other branches of the same lineage. Old clients ignore the field.
 
 ### 17.2 Distribution
 
@@ -682,7 +691,8 @@ in the NKN source address (`id.pk`), which NKN authenticates.
   all other members, adding `from`); `msg {from, d}` (host → guest);
   `peers {members}`; `leave`; `close`; `ka` (keepalive every 10 s; a member
   silent for 35 s is dropped). `canonical(d)` ≤ 32 KiB.
-- Tables (§17.11) add: `tb {g, mode, seats, sat, play, lock}` in beacons;
+- Tables (§17.11) add: `tb {g, mode, seats, sat, play, lock, gt?, gi?, mt?}` in beacons
+  (`gt`/`gi`/`mt`: the game's title locale map, icon and mode title, for users who lack the game);
   `join {pw?}` and `deny {e: "password"}`; `welcome {tb, chat}`;
   `tb {tb}` (host → guests, full table state on every change); `ctl {c}`
   (guest → host requests); `chat {x}` / `chat {from, x, at}`; `vo {q, f}` /
@@ -756,7 +766,8 @@ leaving it. The platform, not the game, keeps everything around the game.
   (id → name), `ready`, `away`, `play` (current hand number, 0 = idle), `hand`,
   `scores` (seat id → total), `rounds` (≤ 30 recent results), `voice`, `mute`,
   `name`, `vis`, `lock`, `max` (members including spectators, ≤ 16), `host`,
-  `members`, `rev`, `nk` (channel key, §7.1; never given to apps). Members who are not seated are spectators: they see the
+  `members`, `rev`, `nk` (channel key, §7.1; never given to apps), `gp`
+  (`{h, s, v}`: hash, size and version of the host's package of `g`). Members who are not seated are spectators: they see the
   game and can chat and talk.
 - **Requests** (`ctl.c.a`): anyone: `sit {s}`, `stand`, `ready {on}`, `voice {on}`,
   `agree {hand, h}`; host only: `bot {s, name}`, `unbot {s}`, `kick {pk}`,
@@ -766,7 +777,12 @@ leaving it. The platform, not the game, keeps everything around the game.
   table slot and `mode` one of its `modes`. Humans keep their seats first, then
   bots if the new mode allows them; extra players become spectators. Every
   member's client then opens the new game (`#/a/<owner>/<g>:table`). A member
-  without that game installed is asked to install it.
+  without that game installed is asked to install it: built-in games from the
+  local copy, others by fetching blob `gp.h` from the host (`bget`, §8). The
+  package is verified and must have key `g`; the permission dialog follows as for
+  any third-party app. A member whose version is older than `gp.v` is offered the
+  host's version the same way. This is how a new game spreads to everyone who
+  sits at a table with someone who has it.
 - **Hands**: the host's game calls `table.begin` (needs `min` seated, increments
   `hand`) and later `table.end {d, sum}`: `d` = seat id → integer score change,
   `sum` a short text. The round is stored with `players`, `h = SHA-256(canonical(d))`,

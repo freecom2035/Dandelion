@@ -28,7 +28,8 @@ Object.assign(UI, {
     let h = `<div class="tph"><div class="grow" style="min-width:0"><div class="row" style="gap:6px"><b class="ell">${esc(tb.name || t('tableDefault'))}</b>${tb.lock ? `<span title="${t('tblPrivate')}">🔒</span>` : ''}${tb.vis ? '' : `<span class="tag" title="${t('tblHiddenTip')}">${t('tblHidden')}</span>`}</div>
       <div class="small muted ell">${esc((g && g.icon) || '🎲')} ${esc(g ? Apps.title(g) : t('tblNoGame'))}${md ? ' · ' + esc(locText(md.title, 30)) : ''}${tb.play ? ` · <span class="tag ac">${t('tblPlaying', { n: tb.play })}</span>` : ''}</div></div>
       <button class="ibtn" data-act="tbInvite" title="${t('tblInvite')}">🔗</button>${host ? `<button class="ibtn" data-act="tbOpts" title="${t('tblSettings')}">⚙</button>` : ''}<button class="ibtn" data-act="tbLeave" title="${t('tblLeave')}">⏻</button></div>`;
-    if (!g) h += `<div class="warnbox small">${t('tblNeedGame')} ${Apps.builtins.has(tb.g) ? `<button class="btn sm pri" data-act="tbInstallGame">${t('install')}</button>` : ''}</div>`;
+    if (!g) h += `<div class="warnbox small">${t('tblNeedGame')} ${Apps.builtins.has(tb.g) ? `<button class="btn sm pri" data-act="tbInstallGame">${t('install')}</button>` : !host && tb.gp ? `<button class="btn sm pri" data-act="tbFetchGame">⬇ ${t('tblGetGame')}</button>` : ''}</div>`;
+    else if (!host && tb.gp && cmpVer(tb.gp.v, g.version) > 0) h += `<div class="warnbox small">${esc(t('tblHostVer', { v: tb.gp.v, x: g.version }))} <button class="btn sm" data-act="tbFetchGame">⬇ ${t('tblGetUpdate')}</button></div>`;
     if (host) h += `<div class="row small" style="margin:6px 0"><button class="btn sm" data-act="tbGame" ${tb.play ? 'disabled' : ''}>🎲 ${t('tblSwitch')}</button>${tb.play ? `<span class="muted">${t('tblLocked')}</span>` : ''}</div>`;
     h += `<div class="tpsec">${t('tblSeats')} <span class="muted">${seated.size}/${tb.seats.length}</span></div><div class="seats">`;
     tb.seats.forEach((id, i) => {
@@ -153,6 +154,16 @@ Object.assign(UI, {
         return true;
       }
       case 'tbQuick': if (r) { try { Rooms.chatSend(r, t(el.dataset.q)); } catch (e) { toast(errText(e), 'bad'); } } return true;
+      case 'tbFetchGame': {
+        const gp = r && !r.mine && r.tb.gp, want = r && r.tb.g; if (!gp) return true;
+        el.disabled = true;
+        try {
+          const p = await Apps.parse(await Blobs.fetch(gp.h, gp.s, [r.host]));
+          if (appKeyOf(p.name, p.pub) !== want) throw new Error('badPackage');
+          if (await this.installPkg(p, 'room')) Rooms.follow(r);
+        } catch (e) { toast(errText(e), 'bad'); } finally { el.disabled = false; }
+        return true;
+      }
       case 'tbInstallGame': { const p = r && Apps.builtins.get(r.tb.g); if (p && (await this.installPkg(p, 'builtin'))) Rooms.follow(r); return true; }
       case 'vcJoin': if (r) { try { await Voice.join(r); } catch (e) { toast(t(errMsg(e)) || errMsg(e), 'bad'); } } return true;
       case 'vcLeave': Voice.leave(); return true;

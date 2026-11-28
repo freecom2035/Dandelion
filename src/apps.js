@@ -16,7 +16,7 @@ const appHint = (a) => {
   const x = a && a.app;
   return x && typeof x === 'object' && typeof x.k === 'string' && APP_KEY.test(x.k) && typeof x.v === 'string' && SEMVER.test(x.v) && (!x.p || (typeof x.p === 'string' && APP_KEY.test(x.p)))
     ? { key: x.k, version: x.v, parent: x.p || '', title: locMap(x.t, 60), desc: locMap(x.d, 160), icon: str(x.i, 8),
-      replaces: Array.isArray(x.r) ? x.r.filter((k) => typeof k === 'string' && APP_KEY.test(k)).slice(0, 4) : [] } : null;
+      inherits: Array.isArray(x.f) ? x.f.filter((k) => typeof k === 'string' && APP_KEY.test(k)).slice(0, 8) : [] } : null;
 };
 
 function appDoc(html) {
@@ -26,12 +26,11 @@ function appDoc(html) {
 
 const Apps = {
   reg: {}, removed: new Set(), offers: [], builtins: new Map(), inst: null, dataC: new Map(), pkgC: new Map(), seq: 0,
-  paused: null, hideT: 0, evT: 0, meta: new Map(), metaVer: 0, metaT: 0, _disc: null, tok: 0, succ: new Map(),
+  paused: null, hideT: 0, evT: 0, meta: new Map(), metaVer: 0, metaT: 0, _disc: null, tok: 0,
   async init() {
     this.reg = await kvGet('apps', {});
     this.removed = new Set(await kvGet('appsRemoved', []));
     this.offers = await kvGet('appOffers', []);
-    this.succ = new Map(Object.entries(await kvGet('appSucc', {})));
     try { this.meta = new Map((await kvGet('appMeta', [])).slice(-500)); } catch { this.meta = new Map(); }
     this.refreshScopes();
     Store.onApp = (r) => this.onEvent(r);
@@ -48,23 +47,42 @@ const Apps = {
   async save() { this.refreshScopes(); await kvSet('apps', this.reg); Tabs.send({ t: 'apps' }); },
   async reload() {
     this.reg = await kvGet('apps', {}); this.removed = new Set(await kvGet('appsRemoved', [])); this.offers = await kvGet('appOffers', []);
-    this.succ = new Map(Object.entries(await kvGet('appSucc', {})));
     this.refreshScopes(); this.pkgC.clear(); this.dataC.clear();
     if (this.inst && !this.chainOk(this.inst.chain)) this.unmount();
     UI.schedule();
   },
-  /* takeovers (§17.2): an app the user let a fork replace hands its children to the fork once it is gone */
-  parentKey(k) { for (let n = 0; k && !this.reg[k] && this.succ.has(k) && n < 4; n++) k = this.succ.get(k); return k || ''; },
-  replacing(p) { const own = appKeyOf(p.name, p.pub); return (Array.isArray(p.replaces) ? p.replaces : []).filter((k) => k !== own && this.reg[k]); },
-  successorOf(key) { const s = this.succ.get(key); return s && this.reg[s] ? this.reg[s] : null; },
-  async takeOver(key, olds, opt = {}) {
-    for (const old of olds) {
-      if (!this.reg[old] || old === key) continue;
-      this.succ.set(old, key);
-      if (opt.migrate) { const d = await kvGet('appdata:' + old, null); if (d && !(await kvGet('appdata:' + key, null))) { await kvSet('appdata:' + key, d); this.dataC.delete(key); } }
+  /* lineage (§17.1): a package lists in `inherits` the apps whose data it can import. Importing copies;
+     the source app and its data stay as they are, and both apps keep running side by side. */
+  importable(p) { const own = appKeyOf(p.name, p.pub); return (Array.isArray(p.inherits) ? p.inherits : []).filter((k) => k !== own && this.reg[k]); },
+  async importData(key, from) {
+    const r = this.reg[key]; if (!r || !this.reg[from] || !(r.inherits || []).includes(from)) throw new Error('notInherit');
+    const d = await kvGet('appdata:' + from, null);
+    await kvSet('appdata:' + key, d ? JSON.parse(JSON.stringify(d)) : {}); this.dataC.delete(key);
+    r.imported = { from, at: Date.now() }; await this.save();
+    if (this.inst && this.inst.chain.includes(key)) this.restart();
+  },
+  /* every package we know of: installed, waiting in offers, or seen in posts */
+  known() {
+    const disc = this.discovered();
+    if (this._known && this._known.disc === disc && this._known.offers === this.offers) return this._known.out;
+    const out = new Map();
+    for (const d of disc) if (d.info) out.set(d.info.key, { info: d.info, disc: d });
+    for (const o of this.offers) out.set(o.key, Object.assign(out.get(o.key) || {}, { info: o, offer: o }));
+    for (const r of Object.values(this.reg)) out.set(r.key, Object.assign(out.get(r.key) || {}, { info: r, inst: r }));
+    this._known = { disc, offers: this.offers, out };
+    return out;
+  },
+  /* apps of the same lineage as `key`: what it inherits from, what inherits from it, and others inheriting the same source */
+  related(key) {
+    const all = this.known(), me = all.get(key), ups = new Set((me && me.info.inherits) || []), out = new Map();
+    for (const k of ups) out.set(k, Object.assign({ key: k, rel: 'from' }, all.get(k)));
+    for (const [k, x] of all) {
+      if (k === key || out.has(k)) continue;
+      const inh = x.info.inherits || [];
+      if (inh.includes(key)) out.set(k, Object.assign({ key: k, rel: 'to' }, x));
+      else if (inh.some((u) => ups.has(u))) out.set(k, Object.assign({ key: k, rel: 'sib' }, x));
     }
-    await kvSet('appSucc', Object.fromEntries(this.succ));
-    if (opt.remove) for (const old of olds) if (this.reg[old]) await this.uninstall(old, false);
+    return [...out.values()].slice(0, 24);
   },
   list() { return Object.values(this.reg).sort((a, b) => (a.parent ? 1 : 0) - (b.parent ? 1 : 0) || a.installed - b.installed); },
   top() { return this.list().filter((r) => !r.parent && r.enabled !== false); },
@@ -101,7 +119,7 @@ const Apps = {
     } catch (e) { throw new Error(e.message === 'tooBig' ? 'tooBig' : 'badPackage'); }
     return verifyPackage(p);
   },
-  metaOf(p) { return { key: appKeyOf(p.name, p.pub), name: p.name, pub: p.pub, version: p.version, title: p.title || p.name, desc: p.desc || '', icon: p.icon || '🧩', parent: this.parentKey(p.parent || ''), replaces: Array.isArray(p.replaces) ? p.replaces.slice(0, 4) : [], slot: p.slot || '', slots: p.slots || null, modes: p.modes && typeof p.modes === 'object' ? p.modes : null, permissions: [...p.permissions], size: 0 }; },
+  metaOf(p) { return { key: appKeyOf(p.name, p.pub), name: p.name, pub: p.pub, version: p.version, title: p.title || p.name, desc: p.desc || '', icon: p.icon || '🧩', parent: p.parent || '', inherits: Array.isArray(p.inherits) ? p.inherits.slice(0, 8) : [], slot: p.slot || '', slots: p.slots || null, modes: p.modes && typeof p.modes === 'object' ? p.modes : null, permissions: [...p.permissions], size: 0 }; },
   async pkg(key) {
     if (this.pkgC.has(key)) return this.pkgC.get(key);
     const r = this.reg[key]; if (!r) throw new Error('notInstalled');
@@ -179,9 +197,8 @@ const Apps = {
   },
   async install(p, grants, opt = {}) {
     const key = appKeyOf(p.name, p.pub), old = this.reg[key];
-    const par = this.parentKey(p.parent || '');
-    if (par && !this.reg[par]) throw new Error('needParent');
-    if (par && this.chainOf(par).length >= AL.DEPTH) throw new Error('tooDeep');
+    if (p.parent && !this.reg[p.parent]) throw new Error('needParent');
+    if (p.parent && this.chainOf(p.parent).length >= AL.DEPTH) throw new Error('tooDeep');
     const bytes = utf8(JSON.stringify(p)), h = hex(sha256(bytes));
     await Blobs.put(h, bytes, 1);
     const m = this.metaOf(p);
@@ -191,6 +208,7 @@ const Apps = {
       builtin: !!(opt.builtin || (old && old.builtin && opt.builtin !== false)), enabled: true,
       installed: old ? old.installed : Date.now(), updated: Date.now(),
       src: opt.src !== undefined ? opt.src : (old && old.src) || '', srcAt: opt.src ? Date.now() : (old && old.srcAt) || 0,
+      imported: (old && old.imported) || null,
     });
     if (old && old.prev && old.prev.h !== h && (!this.reg[key].prev || this.reg[key].prev.h !== old.prev.h)) await this.unpin(old.prev.h);
     if (this.removed.delete(key)) await kvSet('appsRemoved', [...this.removed]);
@@ -214,11 +232,7 @@ const Apps = {
   },
   async uninstall(key, keepData) {
     const r = this.reg[key]; if (!r) return;
-    const heir = this.successorOf(key);
-    if (heir) for (const c of this.list()) { if (c.parent === key) c.parent = heir.key; }
-    else for (const c of this.descendants(key).reverse()) await this.uninstall(c.key, keepData);
-    let gone = false; for (const [o, s] of this.succ) if (s === key) { this.succ.delete(o); gone = true; }
-    if (gone) await kvSet('appSucc', Object.fromEntries(this.succ));
+    for (const c of this.descendants(key).reverse()) await this.uninstall(c.key, keepData);
     if (this.inst && this.inst.chain.includes(key)) this.unmount();
     delete this.reg[key];
     await this.unpin(r.h); if (r.prev) await this.unpin(r.prev.h);
@@ -318,17 +332,31 @@ const Apps = {
     this._disc = { v: ck, list };
     return list;
   },
-  metaOf2(r) { return { key: r.key, name: r.name, pub: r.pub, version: r.version, title: r.title, desc: r.desc, icon: r.icon, parent: r.parent, replaces: r.replaces || [], size: r.size }; },
-  /* status of a discovered entry: 'new', 'fork' (claims to replace an installed app), 'update', 'installed' or 'old' */
+  metaOf2(r) { return { key: r.key, name: r.name, pub: r.pub, version: r.version, title: r.title, desc: r.desc, icon: r.icon, parent: r.parent, inherits: r.inherits || [], size: r.size }; },
+  /* status of a discovered entry: 'new', 'kin' (same lineage as an installed app), 'update', 'installed' or 'old' */
   discState(d) {
     if (!d.info) return 'new';
-    const ex = this.reg[d.info.key]; if (!ex) return (d.info.replaces || []).some((k) => this.reg[k]) ? 'fork' : 'new';
+    const ex = this.reg[d.info.key]; if (!ex) return this.kinOf(d.info).length ? 'kin' : 'new';
     const c = cmpVer(d.info.version, ex.version); return c > 0 ? 'update' : c === 0 ? 'installed' : 'old';
   },
+  /* installed apps that `info` inherits from, or that inherit from it */
+  kinOf(info) { return Object.values(this.reg).filter((r) => r.key !== info.key && ((info.inherits || []).includes(r.key) || (r.inherits || []).includes(info.key))); },
   updates() { return this.discovered().filter((d) => this.discState(d) === 'update'); },
+  /* the same app version is often attached to several posts; when no peer holds one, any other will do */
+  alts(rec, a) {
+    const info = this.meta.get(a.h) || appHint(a), out = []; if (!info) return out;
+    for (const r of Store.ev.values()) {
+      if ((r.k !== 'post' && r.k !== 'reply') || !r.c || isDeleted(r) || App.blocked.has(r.a) || Guard.isMuted(r.a)) continue;
+      for (const x of attsOf(r.c)) {
+        if (!isAppAtt(x) || (r.id === rec.id && x.h === a.h)) continue;
+        const i = this.meta.get(x.h) || appHint(x);
+        if (i && i.key === info.key && i.version === info.version && !out.some((o) => o.a.h === x.h && o.r.b === r.b)) out.push({ r, a: x });
+      }
+    }
+    return out.sort((x, y) => y.r.t - x.r.t).slice(0, 6);
+  },
   async fetchAtt(rec, a, onProg) {
-    const f = Store.from.get(rec.id);
-    const bytes = await Blobs.plain(a, rec.b, f ? [f] : [], onProg);
+    const bytes = await Blobs.plain(a, rec.b, Blobs.hintsOf(rec), onProg);
     const p = await this.parse(bytes);
     const m = this.metaOf(p); m.size = bytes.length;
     this.meta.set(a.h, m); if (this.meta.size > 500) this.meta.delete(this.meta.keys().next().value);

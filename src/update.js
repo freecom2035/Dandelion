@@ -262,7 +262,7 @@ const Upd = {
           const rec = Store.ev.get(el.dataset.e), at = rec && attsOf(rec.c).find((x) => x.h === el.dataset.h); if (!rec || !at) break;
           el.disabled = true;
           try {
-            const f = Store.from.get(rec.id), b = await Blobs.plain(at, rec.b, f ? [f] : []);
+            const b = await Blobs.plain(at, rec.b, Blobs.hintsOf(rec));
             const e = await this.fromHtml(td.decode(b), t('coreViaPost', { n: nameOf(rec.a) }));
             this.confirmInstall(e.h);
           } finally { el.disabled = false; }

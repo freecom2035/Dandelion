@@ -6,7 +6,7 @@
 const REPO_URL = 'https://github.com/freecom2035/Dandelion';
 const C = {
   DP: 1,
-  APP: 'dandelion-html/2.1.0',
+  APP: 'dandelion-html/2.2.0',
   CAPS: ['ev1', 'sum2', 'blob1', 'pex1', 'rdv1', 'app1'],
   TOPIC: 'dandelion-bbs-v1',
   SUB_DURS: [400000, 100000, 65535],
@@ -270,8 +270,8 @@ function checkPackage(p) {
   }
   for (const f of ['title', 'desc']) if (p[f] != null && typeof p[f] !== 'string' && (typeof p[f] !== 'object' || Object.values(p[f]).some((x) => typeof x !== 'string'))) return bad;
   if (p.icon != null && (typeof p.icon !== 'string' || p.icon.length > 8)) return bad;
-  if (p.replaces != null && (!Array.isArray(p.replaces) || p.replaces.length > 4 || new Set(p.replaces).size !== p.replaces.length
-    || p.replaces.some((k) => typeof k !== 'string' || !APP_KEY.test(k) || k === appKeyOf(p.name, p.pub) || k === parent))) return bad;
+  if (p.inherits != null && (!Array.isArray(p.inherits) || p.inherits.length > 8 || new Set(p.inherits).size !== p.inherits.length
+    || p.inherits.some((k) => typeof k !== 'string' || !APP_KEY.test(k) || k === appKeyOf(p.name, p.pub)))) return bad;
   if (typeof p.sig !== 'string' || !HEX128.test(p.sig)) return 'badSig';
   return null;
 }
@@ -726,8 +726,11 @@ const Blobs = {
     const ms = (await DB.all('bmeta')).filter((m) => !m.pin).sort((x, y) => x.at - y.at);
     for (const m of ms) { if (this.total <= lim * 0.9) break; await DB.del('bdata', m.h); await DB.del('bmeta', m.h); this.mem.delete(m.h); this.total -= m.s; this.metaCount--; }
   },
-  async fetch(h, size, hints, onProg) {
-    if (this.inflight.has(h)) return this.inflight.get(h);
+  /* Fetch a blob from the hinted peers and the live ones. When nobody there holds it, a user-initiated fetch
+     (wide) asks recently seen peers we are not connected to, in parallel, and downloads from those that have it. */
+  async fetch(h, size, hints, onProg, wide = true) {
+    const cur = this.inflight.get(h);
+    if (cur) { if (!wide) return cur; try { return await cur; } catch { /* that attempt may have been narrow */ } }
     const p = (async () => {
       const have = await this.getBytes(h); if (have) return have;
       if (!(size > 0 && size <= C.MAX_FILE + 64)) throw new Error('size');
@@ -736,39 +739,57 @@ const Blobs = {
         const b = await this.getBytes(h); if (!b) throw new Error('unavailable');
         return b;
       }
-      const srcs = Net.blobSources(hints); if (!srcs.length) throw new Error('nopeer');
-      /* without NKN the chunks travel over Nostr: messages hold at most Nos.MAX characters, and relays drop
-         some replies, so a lost chunk is retried sooner */
-      const nk = Net.ready(), CH = nk ? C.CHUNK : 24576, wait = nk ? 30000 : 10000, buf = new Uint8Array(size), n = Math.ceil(size / CH), done = new Set(), taken = new Set(), bad = new Set();
-      let got = 0, rr = 0;
-      const next = () => { for (let i = 0; i < n; i++) if (!done.has(i) && !taken.has(i)) { taken.add(i); return i; } return -1; };
-      const worker = async () => {
-        for (;;) {
-          const i = next(); if (i < 0) return;
-          let ok = false, busy = 0;
-          for (let a = 0; a < 8 && !ok; a++) {
-            const live = srcs.filter((s) => !bad.has(s)); if (!live.length) break;
-            const src = live[rr++ % live.length], o = i * CH, l = Math.min(CH, size - o);
-            try {
-              const r = await Net.req(src, { t: 'bget', h, o, l }, wait);
-              if (r.t === 'err' && r.e === 'busy') { if (++busy <= 6) a--; await sleep(1500 + Math.random() * 1500); continue; }
-              if (r.t === 'bno' || r.t !== 'bdat' || r.h !== h || r.o !== o || r.s !== size || typeof r.d !== 'string') { bad.add(src); continue; }
-              const d = unb64(r.d); if (d.length !== l) { bad.add(src); continue; }
-              buf.set(d, o); done.add(i); got += l; ok = true; onProg && onProg(got / size);
-            } catch { await sleep(300); }
-          }
-          if (!ok) throw new Error('unavailable');
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(C.PAR, n) }, worker));
-      if (hex(sha256(buf)) !== h) throw new Error('hash');
-      await this.put(h, buf, 0);
-      return buf;
+      const srcs = Net.blobSources(hints);
+      try { if (!srcs.length) throw new Error('nopeer'); return await this.pull(h, size, srcs, onProg); } catch (e) {
+        if (!wide || !/^(unavailable|nopeer)$/.test(e && e.message)) throw e;
+        const more = await this.probe(h, Net.recent(24).filter((a) => !srcs.includes(a)));
+        if (!more.length) throw e;
+        return this.pull(h, size, more, onProg);
+      }
     })();
     this.inflight.set(h, p);
-    p.finally(() => this.inflight.delete(h)).catch(() => {});
+    p.finally(() => { if (this.inflight.get(h) === p) this.inflight.delete(h); }).catch(() => {});
     return p;
   },
+  /* ask peers whether they hold a blob; settles 1.5 s after the first holder answers, or when all have replied */
+  probe(h, addrs, ms = 10000) {
+    return new Promise((res) => {
+      const out = []; let left = addrs.length, t = 0;
+      const end = () => { clearTimeout(t); res(out.slice()); };
+      if (!left) return end();
+      for (const a of addrs) Net.req(a, { t: 'bget', h, o: 0, l: 1 }, ms).then((x) => { if (x.t === 'bdat' && x.h === h) { out.push(a); if (out.length === 1) t = setTimeout(end, 1500); } }, () => {}).finally(() => { if (!--left) end(); });
+    });
+  },
+  async pull(h, size, srcs, onProg) {
+    /* without NKN the chunks travel over Nostr: messages hold at most Nos.MAX characters, and relays drop
+       some replies, so a lost chunk is retried sooner */
+    const nk = Net.ready(), CH = nk ? C.CHUNK : 24576, wait = nk ? 30000 : 10000, buf = new Uint8Array(size), n = Math.ceil(size / CH), done = new Set(), taken = new Set(), bad = new Set(), slow = new Map();
+    let got = 0, rr = 0;
+    const next = () => { for (let i = 0; i < n; i++) if (!done.has(i) && !taken.has(i)) { taken.add(i); return i; } return -1; };
+    const worker = async () => {
+      for (;;) {
+        const i = next(); if (i < 0) return;
+        let ok = false, busy = 0;
+        for (let a = 0; a < 8 && !ok; a++) {
+          const live = srcs.filter((s) => !bad.has(s)); if (!live.length) break;
+          const src = live[rr++ % live.length], o = i * CH, l = Math.min(CH, size - o);
+          try {
+            const r = await Net.req(src, { t: 'bget', h, o, l }, wait);
+            if (r.t === 'err' && r.e === 'busy') { if (++busy <= 6) a--; await sleep(1500 + Math.random() * 1500); continue; }
+            if (r.t === 'bno' || r.t !== 'bdat' || r.h !== h || r.o !== o || r.s !== size || typeof r.d !== 'string') { bad.add(src); continue; }
+            const d = unb64(r.d); if (d.length !== l) { bad.add(src); continue; }
+            buf.set(d, o); done.add(i); got += l; ok = true; onProg && onProg(got / size);
+          } catch { slow.set(src, (slow.get(src) || 0) + 1); if (slow.get(src) >= 2) bad.add(src); await sleep(300); }
+        }
+        if (!ok) throw new Error('unavailable');
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(C.PAR, n) }, worker));
+    if (hex(sha256(buf)) !== h) throw new Error('hash');
+    await this.put(h, buf, 0);
+    return buf;
+  },
+  hintsOf(rec) { const f = Store.from.get(rec.id); return [...new Set([...(f ? [f] : []), ...Net.addrsOf(rec.a)])]; },
   async plain(att, b, hints, onProg) {
     let bytes = await this.getBytes(att.h);
     if (!bytes) bytes = await this.fetch(att.h, att.s, hints, onProg);
@@ -810,7 +831,7 @@ const Rep = {
         if (!Net.active().length) { this.seen.clear(); this.q.length = 0; break; }
         if (Blobs.total > App.settings.cacheMB * 1048576 * 0.8) break;
         const { a, id } = this.q.shift();
-        try { if (!(await Blobs.has(a.h))) { const f = Store.from.get(id); await Blobs.fetch(a.h, a.s, f ? [f] : []); } } catch { /* try later */ }
+        try { if (!(await Blobs.has(a.h))) { const r = Store.ev.get(id); await Blobs.fetch(a.h, a.s, r ? Blobs.hintsOf(r) : [], null, false); } } catch { /* try later */ }
         await sleep(Gov.hidden() ? 2000 : 400);
       }
     } finally { this.busy = false; }

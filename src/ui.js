@@ -170,7 +170,7 @@ async function prepareAttachment(file, b) {
   let hint = null;
   if (mime === APP_MIME) try {
     const p = await Apps.parse(bytes); hint = { k: appKeyOf(p.name, p.pub), v: p.version, t: locMap(p.title, 60) || p.name, d: locMap(p.desc, 160), i: str(p.icon, 8) };
-    if (!hint.d) delete hint.d; if (!hint.i) delete hint.i; if (p.parent) hint.p = p.parent; if (p.replaces && p.replaces.length) hint.r = p.replaces.slice(0, 4);
+    if (!hint.d) delete hint.d; if (!hint.i) delete hint.i; if (p.parent) hint.p = p.parent; if (p.inherits && p.inherits.length) hint.f = p.inherits.slice(0, 8);
     name = `${p.name}-${p.version}.dapp`;
   } catch { /* not a valid package: a plain file */ }
   const prev = isImgMime(mime) ? URL.createObjectURL(new Blob([bytes], { type: mime })) : null;
@@ -420,8 +420,8 @@ const UI = {
       el.dataset.hy = '1';
       const rec = Store.ev.get(el.dataset.e); if (!rec) continue;
       const a = attsOf(rec.c).find((x) => x.h === el.dataset.h); if (!a) continue;
-      const st = el.querySelector('.st'), f = Store.from.get(rec.id);
-      Blobs.url(a, rec.b, f ? [f] : [], (p) => { if (st) st.textContent = Math.round(p * 100) + '%'; })
+      const st = el.querySelector('.st');
+      Blobs.url(a, rec.b, Blobs.hintsOf(rec), (p) => { if (st) st.textContent = Math.round(p * 100) + '%'; })
         .then((u) => {
           for (const x of document.querySelectorAll(`.im[data-h="${a.h}"]`)) {
             x.classList.remove('loading'); delete x.dataset.err;
@@ -556,10 +556,10 @@ const UI = {
   async downloadAtt(el) {
     const rec = Store.ev.get(el.dataset.e); if (!rec) return;
     const a = attsOf(rec.c).find((x) => x.h === el.dataset.h); if (!a) return;
-    const pg = el.parentElement.querySelector('.prog'), f = Store.from.get(rec.id);
+    const pg = el.parentElement.querySelector('.prog');
     pg.classList.remove('hidden'); el.disabled = true;
     try {
-      const pt = await Blobs.plain(a, rec.b, f ? [f] : [], (p) => { pg.firstChild.style.width = Math.round(p * 100) + '%'; });
+      const pt = await Blobs.plain(a, rec.b, Blobs.hintsOf(rec), (p) => { pg.firstChild.style.width = Math.round(p * 100) + '%'; });
       download(safeName(a.n), new Blob([pt], { type: 'application/octet-stream' }));
     } catch (e) { toast(errText(e), 'bad'); } finally { el.disabled = false; pg.classList.add('hidden'); }
   },

@@ -143,8 +143,12 @@ const Rooms = {
       play: Math.max(0, num(t.play, 0)), hand: Math.max(0, num(t.hand, 0)), scores, rounds, voice: this.pks(t.voice), mute: this.pks(t.mute),
       name: str(t.name, 40), vis: t.vis !== false, lock: !!t.lock, max: Math.max(2, Math.min(TB.MAX, num(t.max, 12))), host: typeof t.host === 'string' && HEX64.test(t.host) ? t.host : '',
       members: this.pks(t.members), rev: num(t.rev, 0), nk: typeof t.nk === 'string' && HEX64.test(t.nk) ? t.nk : '',
+      gp: this.cleanGp(t.gp),
     };
   },
+  /* the host's package of the current game, so members without it can fetch it from the host (§17.11) */
+  gpOf(g) { const r = Apps.reg[g]; return r && r.h ? { h: r.h, s: r.size, v: r.version } : null; },
+  cleanGp(x) { return x && typeof x === 'object' && typeof x.h === 'string' && HEX64.test(x.h) && Number.isSafeInteger(x.s) && x.s > 0 && x.s <= AL.PKG && typeof x.v === 'string' && SEMVER.test(x.v) ? { h: x.h, s: x.s, v: x.v } : null; },
   cleanChat(a) { return Array.isArray(a) ? a.slice(-TB.CHAT).filter((c) => c && typeof c.f === 'string' && HEX64.test(c.f) && typeof c.x === 'string').map((c) => ({ f: c.f, x: str(c.x, TB.CHAT_LEN), at: Number.isSafeInteger(c.at) ? c.at : Date.now() })) : []; },
   newTb(g, mode, p) {
     const md = modesOf(Apps.reg[g])[mode]; if (!md) throw new Error('badMode');
@@ -318,7 +322,7 @@ const Rooms = {
   pushTb(r) {
     const t = r.tb; this.chanSync(r);
     if (r.mine) {
-      t.members = this.memberList(r); t.host = App.me.pk; t.rev++;
+      t.members = this.memberList(r); t.host = App.me.pk; t.gp = this.gpOf(t.g); t.rev++;
       for (const addr of r.members.keys()) Net.sendNo(addr, { t: 'room', op: 'tb', app: r.app, room: r.id, tb: t });
     }
     if (r.inst) Apps.post(r.inst, 'table', {});
@@ -462,7 +466,7 @@ const Rooms = {
   cleanBeaconTb(x) {
     if (!x || typeof x !== 'object' || typeof x.g !== 'string' || !APP_KEY.test(x.g) || typeof x.mode !== 'string' || !SLOT.test(x.mode)) return null;
     const n = (v, lo, hi) => (Number.isSafeInteger(v) ? Math.max(lo, Math.min(hi, v)) : lo);
-    return { g: x.g, mode: x.mode, seats: n(x.seats, 1, TB.SEATS), sat: n(x.sat, 0, TB.SEATS), play: !!x.play, lock: !!x.lock };
+    return { g: x.g, mode: x.mode, seats: n(x.seats, 1, TB.SEATS), sat: n(x.sat, 0, TB.SEATS), play: !!x.play, lock: !!x.lock, gt: locText(locMap(x.gt, 40), 40), gi: str(x.gi, 8), mt: locText(locMap(x.mt, 30), 30) };
   },
   addBeacon(m, src, hop) {
     if (!m || typeof m.app !== 'string' || !APP_KEY.test(m.app) || typeof m.room !== 'string' || !/^[0-9a-f]{16}$/.test(m.room) || typeof m.host !== 'string' || !ADDR.test(m.host)) return null;
@@ -501,7 +505,7 @@ const Rooms = {
   beaconMsgs() {
     return [...this.own.values()].filter((o) => o.open && o.members.size + 1 < o.max).map((o) => {
       const m = { t: 'beacon', app: o.app, room: o.id, name: o.name, n: o.members.size + 1, max: o.max, meta: o.meta, host: Net.addr, hop: 0 };
-      if (o.tb) m.tb = { g: o.tb.g, mode: o.tb.mode, seats: o.tb.seats.length, sat: o.tb.seats.filter(Boolean).length, play: !!o.tb.play, lock: o.tb.lock };
+      if (o.tb) { const gr = Apps.reg[o.tb.g]; m.tb = { g: o.tb.g, mode: o.tb.mode, seats: o.tb.seats.length, sat: o.tb.seats.filter(Boolean).length, play: !!o.tb.play, lock: o.tb.lock, gt: gr ? locMap(gr.title, 40) : '', gi: gr ? gr.icon : '', mt: gr && modesOf(gr)[o.tb.mode] ? locMap(modesOf(gr)[o.tb.mode].title, 30) : '' }; }
       return m;
     });
   },
