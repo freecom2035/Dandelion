@@ -316,7 +316,7 @@ const Apps = {
   /* .dapp attachments in posts we hold (§17.2): one entry per app key, the highest version wins.
      The key and version come from the package once downloaded, else from the attachment's hint. */
   discovered() {
-    const ck = Store.ver + ':' + this.metaVer + ':' + Object.values(this.reg).map((r) => r.h).join();
+    const ck = Store.ver + ':' + this.metaVer + ':' + Blobs.miss.size + ':' + Object.values(this.reg).map((r) => r.h).join();
     if (this._disc && this._disc.v === ck) return this._disc.list;
     const byH = new Map(Object.values(this.reg).map((r) => [r.h, r])), best = new Map();
     for (const r of Store.ev.values()) {
@@ -328,7 +328,7 @@ const Apps = {
         if (!cur || (info && cmpVer(info.version, cur.info.version) > 0) || ((!info || cmpVer(info.version, cur.info.version) === 0) && r.t > cur.r.t)) best.set(k, { a, r, m, hint, info });
       }
     }
-    const list = [...best.values()].sort((x, y) => y.r.t - x.r.t).slice(0, 300);
+    const list = [...best.values()].sort((x, y) => (Blobs.missed(x.a.h) - Blobs.missed(y.a.h)) || y.r.t - x.r.t).slice(0, 300);
     this._disc = { v: ck, list };
     return list;
   },

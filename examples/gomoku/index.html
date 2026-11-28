@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Gomoku</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font-family:var(--font,system-ui,sans-serif);background:var(--bg,#0f1115);color:var(--tx,#e8e8ea);font-size:14px;-webkit-user-select:none;user-select:none;overflow:hidden}
+#app{display:flex;flex-direction:column;height:100%}
+.top{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line,#2a2e38);flex-wrap:wrap;min-height:44px}
+.grow{flex:1;min-width:0}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;padding:2px 8px;border-radius:7px;background:var(--panel2,#1d2029);border:1px solid var(--line,#2a2e38);color:var(--tx2,#aaa);white-space:nowrap}
+.tag.ac{color:var(--ac,#f6b93b);border-color:var(--ac,#f6b93b)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 16px;border-radius:10px;border:1px solid var(--line2,#363b47);background:var(--panel2,#1d2029);color:inherit;cursor:pointer;font:inherit;white-space:nowrap}
+.btn.pri{background:var(--ac,#f6b93b);border-color:transparent;color:#1a1300;font-weight:700}
+.btn.sm{height:28px;padding:0 10px;font-size:12.5px}
+.row{display:flex;gap:8px;align-items:center;margin-top:10px}
+.small{font-size:12.5px}.muted{color:var(--tx3,#8a8f9c)}
+#main{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;position:relative;padding:10px}
+#board{--bd:#dcb36c;--ln:#5b3d12;width:min(100%,calc(100vh - 130px));aspect-ratio:1;display:grid;grid-template-columns:repeat(15,1fr);grid-template-rows:repeat(15,1fr);background:var(--bd);border-radius:8px;padding:1.6%;box-shadow:0 8px 28px rgba(0,0,0,.45),inset 0 0 0 2px rgba(0,0,0,.15)}
+body.pro #board{--bd:#a8703a;--ln:#2b1806;background:linear-gradient(135deg,#b97f45,#93602f)}
+.pt{position:relative;display:flex;align-items:center;justify-content:center}
+.pt::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--ln)}
+.pt::after{content:"";position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--ln)}
+.pt.l::before{left:50%}.pt.r::before{right:50%}.pt.t::after{top:50%}.pt.bm::after{bottom:50%}
+.pt.star>.dot,.pt.star::marker{display:none}
+.pt.star{background:radial-gradient(circle,var(--ln) 0 9%,transparent 10%)}
+.pt.can{cursor:pointer}.pt.can:hover{background:radial-gradient(circle,rgba(0,0,0,.18) 0 34%,transparent 36%)}
+.st{display:inline-block;width:86%;height:86%;border-radius:50%;position:relative;z-index:1;flex:none}
+.top .st,td .st{width:12px;height:12px}
+.st.b{background:radial-gradient(circle at 35% 30%,#666,#111 60%);box-shadow:1px 2px 3px rgba(0,0,0,.5)}
+.st.w{background:radial-gradient(circle at 35% 30%,#fff,#ccc 70%);box-shadow:1px 2px 3px rgba(0,0,0,.4)}
+.st.last::after{content:"";position:absolute;left:38%;top:38%;width:24%;height:24%;border-radius:50%;background:#e03b3b}
+.st.win{box-shadow:0 0 0 3px #3ecf8e,1px 2px 3px rgba(0,0,0,.5)}
+#hint{min-height:18px;font-size:13px;color:var(--tx2,#aaa)}
+.ov{position:absolute;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:5}
+.ov:empty{display:none}
+.box{background:var(--panel,#171a21);border:1px solid var(--line,#2a2e38);border-radius:14px;padding:18px 20px;max-width:440px;width:calc(100% - 24px)}
+.box h3{margin:0 0 6px}
+table{width:100%;border-collapse:collapse;margin-top:8px}td{padding:5px 4px;border-top:1px solid var(--line,#2a2e38)}td.num{text-align:right}
+.pos{color:#3ecf8e}.neg{color:#ef5b5b}
+.av{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;font-size:11px;font-weight:700;color:#111;vertical-align:middle}
+.stats{margin-top:12px;font-size:12.5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+hr{border:0;border-top:1px solid var(--line,#2a2e38);margin:12px 0}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#000c;padding:8px 14px;border-radius:10px;z-index:9}
+</style>
+</head>
+<body>
+<div id="app"><div class="top" id="top"></div><div id="main"><div id="board"></div><div id="hint"></div><div id="ov"></div></div></div>
+<script>
+/*@include _lib/tablekit.js*/
+/*@include gomoku/engine.js*/
+/*@include gomoku/ui.js*/
+</script>
+</body>
+</html>

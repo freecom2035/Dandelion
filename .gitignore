@@ -5,4 +5,4 @@ build/nacl/
 build/*.tgz
 build/*.log
 build/tests.done
-build/publisher.key
+build/*.key

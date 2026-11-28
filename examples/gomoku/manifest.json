@@ -1,0 +1,41 @@
+{
+  "name": "gomoku",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "⚫",
+  "title": {
+    "en": "Gomoku",
+    "zh-CN": "五子棋",
+    "zh-TW": "五子棋"
+  },
+  "desc": {
+    "en": "Freestyle gomoku on a 15×15 board: get five in a row. Two players or you against a bot; black alternates every game, and your record is kept on this device.",
+    "zh-CN": "15×15 自由五子棋：先连成五子者胜。可以两人对弈，也可以和机器人下；每局交换先手，战绩保存在本机。",
+    "zh-TW": "15×15 自由五子棋：先連成五子者勝。可以兩人對弈，也可以和機器人下；每局交換先手，戰績保存在本機。"
+  },
+  "parent": "dist:games",
+  "slot": "game",
+  "permissions": [
+    "storage",
+    "identity",
+    "social",
+    "rooms"
+  ],
+  "modes": {
+    "free": {
+      "title": {
+        "en": "Freestyle",
+        "zh-CN": "自由五子棋",
+        "zh-TW": "自由五子棋"
+      },
+      "desc": {
+        "en": "2 players · 15×15 · five or more wins",
+        "zh-CN": "2 人 · 15×15 · 连五或长连即胜",
+        "zh-TW": "2 人 · 15×15 · 連五或長連即勝"
+      },
+      "seats": 2,
+      "min": 2,
+      "bots": true
+    }
+  }
+}

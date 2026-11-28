@@ -6,7 +6,7 @@
 const REPO_URL = 'https://github.com/freecom2035/Dandelion';
 const C = {
   DP: 1,
-  APP: 'dandelion-html/2.2.0',
+  APP: 'dandelion-html/2.2.1',
   CAPS: ['ev1', 'sum2', 'blob1', 'pex1', 'rdv1', 'app1'],
   TOPIC: 'dandelion-bbs-v1',
   SUB_DURS: [400000, 100000, 65535],
@@ -701,8 +701,17 @@ const notifList = memo(() => {
 
 /* ---------- blobs ---------- */
 const Blobs = {
-  urls: new Map(), inflight: new Map(), mem: new Map(), total: 0, metaCount: 0,
-  async init() { const ms = await DB.all('bmeta'); this.total = ms.reduce((s, m) => s + (m.s || 0), 0); this.metaCount = ms.length; },
+  urls: new Map(), inflight: new Map(), mem: new Map(), total: 0, metaCount: 0, miss: new Map(),
+  async init() {
+    const ms = await DB.all('bmeta'); this.total = ms.reduce((s, m) => s + (m.s || 0), 0); this.metaCount = ms.length;
+    const now = Date.now(); for (const [h, at] of await kvGet('blobMiss', [])) if (now - at < 864e5) this.miss.set(h, at);
+  },
+  /* blobs a user-initiated fetch could not find on any peer during the last day */
+  missed(h) { const at = this.miss.get(h); return !!at && Date.now() - at < 864e5; },
+  noteMiss(h, gone) {
+    if (gone) { this.miss.delete(h); this.miss.set(h, Date.now()); if (this.miss.size > 300) this.miss.delete(this.miss.keys().next().value); } else if (!this.miss.delete(h)) return;
+    kvSet('blobMiss', [...this.miss]);
+  },
   remember(h, b) {
     this.mem.delete(h); this.mem.set(h, b);
     let sz = 0; for (const v of this.mem.values()) sz += v.length;
@@ -719,7 +728,7 @@ const Blobs = {
     await DB.put('bdata', { h, d: bytes.slice().buffer });
     await DB.put('bmeta', { h, s: bytes.length, at: Date.now(), pin: pin || (old && old.pin) || 0 });
     if (!old) { this.total += bytes.length; this.metaCount++; }
-    this.remember(h, bytes); this.evict();
+    this.remember(h, bytes); this.evict(); this.noteMiss(h, false);
   },
   async evict() {
     const lim = App.settings.cacheMB * 1048576; if (this.total <= lim) return;
@@ -743,7 +752,7 @@ const Blobs = {
       try { if (!srcs.length) throw new Error('nopeer'); return await this.pull(h, size, srcs, onProg); } catch (e) {
         if (!wide || !/^(unavailable|nopeer)$/.test(e && e.message)) throw e;
         const more = await this.probe(h, Net.recent(24).filter((a) => !srcs.includes(a)));
-        if (!more.length) throw e;
+        if (!more.length) { this.noteMiss(h, true); throw e; }
         return this.pull(h, size, more, onProg);
       }
     })();
@@ -764,6 +773,7 @@ const Blobs = {
     /* without NKN the chunks travel over Nostr: messages hold at most Nos.MAX characters, and relays drop
        some replies, so a lost chunk is retried sooner */
     const nk = Net.ready(), CH = nk ? C.CHUNK : 24576, wait = nk ? 30000 : 10000, buf = new Uint8Array(size), n = Math.ceil(size / CH), done = new Set(), taken = new Set(), bad = new Set(), slow = new Map();
+    const on = new Set(Net.active().map((p) => p.addr)); /* a peer we are not connected to gets one short try */
     let got = 0, rr = 0;
     const next = () => { for (let i = 0; i < n; i++) if (!done.has(i) && !taken.has(i)) { taken.add(i); return i; } return -1; };
     const worker = async () => {
@@ -774,12 +784,12 @@ const Blobs = {
           const live = srcs.filter((s) => !bad.has(s)); if (!live.length) break;
           const src = live[rr++ % live.length], o = i * CH, l = Math.min(CH, size - o);
           try {
-            const r = await Net.req(src, { t: 'bget', h, o, l }, wait);
+            const r = await Net.req(src, { t: 'bget', h, o, l }, on.has(src) ? wait : Math.min(wait, 10000));
             if (r.t === 'err' && r.e === 'busy') { if (++busy <= 6) a--; await sleep(1500 + Math.random() * 1500); continue; }
             if (r.t === 'bno' || r.t !== 'bdat' || r.h !== h || r.o !== o || r.s !== size || typeof r.d !== 'string') { bad.add(src); continue; }
             const d = unb64(r.d); if (d.length !== l) { bad.add(src); continue; }
             buf.set(d, o); done.add(i); got += l; ok = true; onProg && onProg(got / size);
-          } catch { slow.set(src, (slow.get(src) || 0) + 1); if (slow.get(src) >= 2) bad.add(src); await sleep(300); }
+          } catch { slow.set(src, (slow.get(src) || 0) + 1); if (slow.get(src) >= (on.has(src) ? 2 : 1)) bad.add(src); await sleep(300); }
         }
         if (!ok) throw new Error('unavailable');
       }

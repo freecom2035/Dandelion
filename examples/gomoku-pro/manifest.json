@@ -1,0 +1,44 @@
+{
+  "name": "gomoku-pro",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "🏆",
+  "title": {
+    "en": "Gomoku Pro",
+    "zh-CN": "五子棋 Pro",
+    "zh-TW": "五子棋 Pro"
+  },
+  "desc": {
+    "en": "A community take on Gomoku by another publisher: walnut board and win-rate stats. It can inherit your Gomoku record.",
+    "zh-CN": "另一位发布者基于五子棋做的社区版：胡桃木棋盘、胜率统计。可以继承你在五子棋里的战绩。",
+    "zh-TW": "另一位發佈者基於五子棋做的社群版：胡桃木棋盤、勝率統計。可以繼承你在五子棋裡的戰績。"
+  },
+  "parent": "dist:games",
+  "slot": "game",
+  "permissions": [
+    "storage",
+    "identity",
+    "social",
+    "rooms"
+  ],
+  "modes": {
+    "free": {
+      "title": {
+        "en": "Freestyle",
+        "zh-CN": "自由五子棋",
+        "zh-TW": "自由五子棋"
+      },
+      "desc": {
+        "en": "2 players · 15×15 · five or more wins",
+        "zh-CN": "2 人 · 15×15 · 连五或长连即胜",
+        "zh-TW": "2 人 · 15×15 · 連五或長連即勝"
+      },
+      "seats": 2,
+      "min": 2,
+      "bots": true
+    }
+  },
+  "inherits": [
+    "gomoku.03c6b43e4ea7881de7fb"
+  ]
+}

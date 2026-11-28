@@ -58,7 +58,7 @@ Object.assign(UI, {
     setHTML(bar, `<button class="ibtn mobile-only" data-act="menu">☰</button><div class="grow" style="min-width:0"><h2 class="ell">🧭 ${t('appCenter')}</h2><div class="sub ell">${t('appCenterSub')}</div></div>
       <button class="btn sm" data-act="appFromUrl">🔗 ${t('installFromUrl')}</button><button class="btn sm" data-act="appFromFile">📂 ${t('installFromFile')}</button>`);
     const tb = (id, label, n) => `<button class="${tab === id ? 'on' : ''}" data-act="appTab" data-tab="${id}">${label}${n ? ` <span class="badge">${n}</span>` : ''}</button>`;
-    setHTML(tools, `<div class="tabs">${tb('installed', t('appsInstalled'))}${tb('discover', t('appsDiscover'), disc.filter((d) => ['new', 'kin', 'update'].includes(Apps.discState(d))).length)}${tb('offers', t('appsOffers'), Apps.offers.length)}</div>`);
+    setHTML(tools, `<div class="tabs">${tb('installed', t('appsInstalled'))}${tb('discover', t('appsDiscover'), disc.filter((d) => !Blobs.missed(d.a.h) && ['new', 'kin', 'update'].includes(Apps.discState(d))).length)}${tb('offers', t('appsOffers'), Apps.offers.length)}</div>`);
     let h = '';
     if (tab === 'installed') {
       const ups = new Map(Apps.updates().map((d) => [d.info.key, d]));
@@ -86,12 +86,13 @@ Object.assign(UI, {
     const info = m || hint, ex = info && Apps.reg[info.key], c = ex ? cmpVer(info.version, ex.version) : 0;
     const kin = !ex && info ? Apps.kinOf(info) : [];
     const state = kin.length ? `<span class="tag" title="${esc(t('kinTip'))}">🧬 ${esc(t('kinTag', { b: kin.map((k) => Apps.title(k)).join('、') }))}</span>` : !ex ? '' : c > 0 ? `<span class="tag ac">${t('updateAvail')}</span>` : c < 0 ? `<span class="tag">${t('olderTag', { v: ex.version })}</span>` : `<span class="tag">${t('installedTag')}</span>`;
+    const gone = Blobs.missed(a.h) ? `<span class="tag" title="${esc(t('goneTip'))}">⌛ ${t('goneTag')}</span>` : '';
     const from = inList ? `<div class="row small muted" style="margin-top:6px;gap:6px">${authorHtml(rec.a, 16, rec.b)}<span>${ago(rec.t)}</span><a href="#/t/${rec.k === 'post' ? rec.id : rec.p}">${t('viewPost')}</a></div>` : '';
     /* before the package is downloaded, its name comes from the local install or else the attachment's hint */
     const look = m || ex || hint, name = look && locText(look.title, 60), icon = (look && look.icon) || '🧩', desc = look && locText(look.desc, 160);
     const title = `${inList ? esc(icon) + ' ' : ''}${esc(name || safeName(a.n))}${info ? ` <span class="tag">v${esc(info.version)}</span>` : ''}`;
     return `<div class="${inList ? 'card appcard' : 'file dappfile'}"><div class="${inList ? 'row' : 'row grow'}" style="min-width:0">${inList ? '' : `<div class="fi">${esc(icon)}</div>`}<div class="grow" style="min-width:0">
-      <div class="row" style="gap:6px;min-width:0"><b class="ell">${title}</b>${state}</div>
+      <div class="row" style="gap:6px;min-width:0"><b class="ell">${title}</b>${state}${gone}</div>
       ${desc ? `<div class="small muted ell">${esc(desc)}</div>` : ''}<div class="small muted">${fmtSize(a.s)} · ${t('appPackage')}${m ? ' · ' + pubTag(m.pub) : ''}</div><div class="prog hidden"><i></i></div>${from}</div>
       ${ex && c <= 0 ? `<button class="btn sm" data-go="#/a/${Apps.chainOf(ex.key).join('/')}">${t('open')}</button>` : `<button class="btn pri sm" data-act="appAtt" data-h="${a.h}" data-e="${rec.id}">🧩 ${ex ? t('update') : t('installApp')}</button>`}${inList ? '' : `<button class="btn sm" data-act="dl" data-h="${a.h}" data-e="${rec.id}" title="${t('download')}">⬇</button>`}</div></div>`;
   },
