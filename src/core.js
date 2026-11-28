@@ -270,6 +270,8 @@ function checkPackage(p) {
   }
   for (const f of ['title', 'desc']) if (p[f] != null && typeof p[f] !== 'string' && (typeof p[f] !== 'object' || Object.values(p[f]).some((x) => typeof x !== 'string'))) return bad;
   if (p.icon != null && (typeof p.icon !== 'string' || p.icon.length > 8)) return bad;
+  if (p.replaces != null && (!Array.isArray(p.replaces) || p.replaces.length > 4 || new Set(p.replaces).size !== p.replaces.length
+    || p.replaces.some((k) => typeof k !== 'string' || !APP_KEY.test(k) || k === appKeyOf(p.name, p.pub) || k === parent))) return bad;
   if (typeof p.sig !== 'string' || !HEX128.test(p.sig)) return 'badSig';
   return null;
 }

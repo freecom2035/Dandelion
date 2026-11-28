@@ -170,7 +170,7 @@ async function prepareAttachment(file, b) {
   let hint = null;
   if (mime === APP_MIME) try {
     const p = await Apps.parse(bytes); hint = { k: appKeyOf(p.name, p.pub), v: p.version, t: locMap(p.title, 60) || p.name, d: locMap(p.desc, 160), i: str(p.icon, 8) };
-    if (!hint.d) delete hint.d; if (!hint.i) delete hint.i; if (p.parent) hint.p = p.parent;
+    if (!hint.d) delete hint.d; if (!hint.i) delete hint.i; if (p.parent) hint.p = p.parent; if (p.replaces && p.replaces.length) hint.r = p.replaces.slice(0, 4);
     name = `${p.name}-${p.version}.dapp`;
   } catch { /* not a valid package: a plain file */ }
   const prev = isImgMime(mime) ? URL.createObjectURL(new Blob([bytes], { type: mime })) : null;

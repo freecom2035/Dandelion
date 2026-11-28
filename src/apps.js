@@ -15,7 +15,8 @@ const hostOf = (u) => { try { return new URL(u).host; } catch { return ''; } };
 const appHint = (a) => {
   const x = a && a.app;
   return x && typeof x === 'object' && typeof x.k === 'string' && APP_KEY.test(x.k) && typeof x.v === 'string' && SEMVER.test(x.v) && (!x.p || (typeof x.p === 'string' && APP_KEY.test(x.p)))
-    ? { key: x.k, version: x.v, parent: x.p || '', title: locMap(x.t, 60), desc: locMap(x.d, 160), icon: str(x.i, 8) } : null;
+    ? { key: x.k, version: x.v, parent: x.p || '', title: locMap(x.t, 60), desc: locMap(x.d, 160), icon: str(x.i, 8),
+      replaces: Array.isArray(x.r) ? x.r.filter((k) => typeof k === 'string' && APP_KEY.test(k)).slice(0, 4) : [] } : null;
 };
 
 function appDoc(html) {
@@ -25,11 +26,12 @@ function appDoc(html) {
 
 const Apps = {
   reg: {}, removed: new Set(), offers: [], builtins: new Map(), inst: null, dataC: new Map(), pkgC: new Map(), seq: 0,
-  paused: null, hideT: 0, evT: 0, meta: new Map(), metaVer: 0, metaT: 0, _disc: null, tok: 0,
+  paused: null, hideT: 0, evT: 0, meta: new Map(), metaVer: 0, metaT: 0, _disc: null, tok: 0, succ: new Map(),
   async init() {
     this.reg = await kvGet('apps', {});
     this.removed = new Set(await kvGet('appsRemoved', []));
     this.offers = await kvGet('appOffers', []);
+    this.succ = new Map(Object.entries(await kvGet('appSucc', {})));
     try { this.meta = new Map((await kvGet('appMeta', [])).slice(-500)); } catch { this.meta = new Map(); }
     this.refreshScopes();
     Store.onApp = (r) => this.onEvent(r);
@@ -46,9 +48,23 @@ const Apps = {
   async save() { this.refreshScopes(); await kvSet('apps', this.reg); Tabs.send({ t: 'apps' }); },
   async reload() {
     this.reg = await kvGet('apps', {}); this.removed = new Set(await kvGet('appsRemoved', [])); this.offers = await kvGet('appOffers', []);
+    this.succ = new Map(Object.entries(await kvGet('appSucc', {})));
     this.refreshScopes(); this.pkgC.clear(); this.dataC.clear();
     if (this.inst && !this.chainOk(this.inst.chain)) this.unmount();
     UI.schedule();
+  },
+  /* takeovers (§17.2): an app the user let a fork replace hands its children to the fork once it is gone */
+  parentKey(k) { for (let n = 0; k && !this.reg[k] && this.succ.has(k) && n < 4; n++) k = this.succ.get(k); return k || ''; },
+  replacing(p) { const own = appKeyOf(p.name, p.pub); return (Array.isArray(p.replaces) ? p.replaces : []).filter((k) => k !== own && this.reg[k]); },
+  successorOf(key) { const s = this.succ.get(key); return s && this.reg[s] ? this.reg[s] : null; },
+  async takeOver(key, olds, opt = {}) {
+    for (const old of olds) {
+      if (!this.reg[old] || old === key) continue;
+      this.succ.set(old, key);
+      if (opt.migrate) { const d = await kvGet('appdata:' + old, null); if (d && !(await kvGet('appdata:' + key, null))) { await kvSet('appdata:' + key, d); this.dataC.delete(key); } }
+    }
+    await kvSet('appSucc', Object.fromEntries(this.succ));
+    if (opt.remove) for (const old of olds) if (this.reg[old]) await this.uninstall(old, false);
   },
   list() { return Object.values(this.reg).sort((a, b) => (a.parent ? 1 : 0) - (b.parent ? 1 : 0) || a.installed - b.installed); },
   top() { return this.list().filter((r) => !r.parent && r.enabled !== false); },
@@ -85,7 +101,7 @@ const Apps = {
     } catch (e) { throw new Error(e.message === 'tooBig' ? 'tooBig' : 'badPackage'); }
     return verifyPackage(p);
   },
-  metaOf(p) { return { key: appKeyOf(p.name, p.pub), name: p.name, pub: p.pub, version: p.version, title: p.title || p.name, desc: p.desc || '', icon: p.icon || '🧩', parent: p.parent || '', slot: p.slot || '', slots: p.slots || null, modes: p.modes && typeof p.modes === 'object' ? p.modes : null, permissions: [...p.permissions], size: 0 }; },
+  metaOf(p) { return { key: appKeyOf(p.name, p.pub), name: p.name, pub: p.pub, version: p.version, title: p.title || p.name, desc: p.desc || '', icon: p.icon || '🧩', parent: this.parentKey(p.parent || ''), replaces: Array.isArray(p.replaces) ? p.replaces.slice(0, 4) : [], slot: p.slot || '', slots: p.slots || null, modes: p.modes && typeof p.modes === 'object' ? p.modes : null, permissions: [...p.permissions], size: 0 }; },
   async pkg(key) {
     if (this.pkgC.has(key)) return this.pkgC.get(key);
     const r = this.reg[key]; if (!r) throw new Error('notInstalled');
@@ -163,8 +179,9 @@ const Apps = {
   },
   async install(p, grants, opt = {}) {
     const key = appKeyOf(p.name, p.pub), old = this.reg[key];
-    if (p.parent && !this.reg[p.parent]) throw new Error('needParent');
-    if (p.parent && this.chainOf(p.parent).length >= AL.DEPTH) throw new Error('tooDeep');
+    const par = this.parentKey(p.parent || '');
+    if (par && !this.reg[par]) throw new Error('needParent');
+    if (par && this.chainOf(par).length >= AL.DEPTH) throw new Error('tooDeep');
     const bytes = utf8(JSON.stringify(p)), h = hex(sha256(bytes));
     await Blobs.put(h, bytes, 1);
     const m = this.metaOf(p);
@@ -197,7 +214,11 @@ const Apps = {
   },
   async uninstall(key, keepData) {
     const r = this.reg[key]; if (!r) return;
-    for (const c of this.descendants(key).reverse()) await this.uninstall(c.key, keepData);
+    const heir = this.successorOf(key);
+    if (heir) for (const c of this.list()) { if (c.parent === key) c.parent = heir.key; }
+    else for (const c of this.descendants(key).reverse()) await this.uninstall(c.key, keepData);
+    let gone = false; for (const [o, s] of this.succ) if (s === key) { this.succ.delete(o); gone = true; }
+    if (gone) await kvSet('appSucc', Object.fromEntries(this.succ));
     if (this.inst && this.inst.chain.includes(key)) this.unmount();
     delete this.reg[key];
     await this.unpin(r.h); if (r.prev) await this.unpin(r.prev.h);
@@ -297,11 +318,11 @@ const Apps = {
     this._disc = { v: ck, list };
     return list;
   },
-  metaOf2(r) { return { key: r.key, name: r.name, pub: r.pub, version: r.version, title: r.title, desc: r.desc, icon: r.icon, parent: r.parent, size: r.size }; },
-  /* status of a discovered entry: 'new', 'update', 'installed' or 'old' */
+  metaOf2(r) { return { key: r.key, name: r.name, pub: r.pub, version: r.version, title: r.title, desc: r.desc, icon: r.icon, parent: r.parent, replaces: r.replaces || [], size: r.size }; },
+  /* status of a discovered entry: 'new', 'fork' (claims to replace an installed app), 'update', 'installed' or 'old' */
   discState(d) {
     if (!d.info) return 'new';
-    const ex = this.reg[d.info.key]; if (!ex) return 'new';
+    const ex = this.reg[d.info.key]; if (!ex) return (d.info.replaces || []).some((k) => this.reg[k]) ? 'fork' : 'new';
     const c = cmpVer(d.info.version, ex.version); return c > 0 ? 'update' : c === 0 ? 'installed' : 'old';
   },
   updates() { return this.discovered().filter((d) => this.discState(d) === 'update'); },

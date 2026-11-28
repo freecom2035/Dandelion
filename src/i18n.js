@@ -874,7 +874,13 @@ Object.assign(I18N.en, {
   fromUrlWarn: 'Downloaded from {h}. Updates will be checked there once a day; you confirm every update.',
   appSourceHint: 'Checked daily for a newer signed version (last check {t}). New versions wait under “Pending” until you install them.',
   appUpToDate: 'Already the latest version', appSrcErr: 'Update check failed: {e}',
-  errBadUrl: 'not a valid https link', errFetchFail: 'download failed (offline, or the site does not allow cross-origin downloads)', errTimeout: 'timed out', errHttp: 'the server answered {s}', errSrcOther: 'the link now serves a different app', errTooBig: 'file too large', coreDup: 'same version, different build', coreDupTip: 'Several different builds claim this version number. Version numbers can be faked; check who runs which build.',
+  errBadUrl: 'not a valid https link', errFetchFail: 'download failed (offline, or the site does not allow cross-origin downloads)', errTimeout: 'timed out', errHttp: 'the server answered {s}', errSrcOther: 'the link now serves a different app', errTooBig: 'file too large',
+  takeTitle: '{a} wants to replace', uninstallKidsMove: 'Its {n} child apps ({names}) move to {h}.', takeAct: 'Take over', takeDone: '{name} has taken over', takenTag: 'replaced', takenBy: 'Replaced by', replacesOf: 'Replaces',
+  takeWarn: 'This is a fork: it is NOT signed by the original publisher, who alone can update the original. It cannot see the original’s tables, rooms or leaderboards. Only let it take over if you trust its publisher.',
+  takeSamePub: 'Same publisher as the app it replaces.',
+  takeOn: 'Let {a} take over from {b} (child apps of {b} move to it when {b} is removed)',
+  takeData: 'Copy the local data of {b}', takeRemove: 'Uninstall {b}', takeRemoveKids: 'Uninstall {b} and move its {n} child apps over',
+  forkTag: 'replaces {b} · other publisher', forkTip: 'Claims to replace an app you have installed. Anyone can claim this; check the publisher before installing.', coreDup: 'same version, different build', coreDupTip: 'Several different builds claim this version number. Version numbers can be faked; check who runs which build.',
 });
 Object.assign(I18N['zh-CN'], {
   coreTitle: '平台版本', coreRunning: '当前运行', coreSrc_embedded: '本文件内置', coreSrc_installed: '已安装的更新', coreSrc_dev: '开发版',
@@ -896,7 +902,13 @@ Object.assign(I18N['zh-CN'], {
   fromUrlWarn: '来自 {h}。之后每天会在这里检查一次更新，每次更新都需要你确认。',
   appSourceHint: '每天检查一次是否有新的签名版本（上次检查 {t}）。新版本放在“待安装”里，由你决定是否安装。',
   appUpToDate: '已是最新版本', appSrcErr: '检查更新失败：{e}',
-  errBadUrl: '不是有效的 https 链接', errFetchFail: '下载失败（离线，或该网站不允许跨域下载）', errTimeout: '超时', errHttp: '服务器返回 {s}', errSrcOther: '该链接现在提供的是另一个应用', errTooBig: '文件太大', coreDup: '同版本号的不同构建', coreDupTip: '有多个不同构建声称是这个版本号。版本号可以伪造，请看清是谁在用哪个构建。',
+  errBadUrl: '不是有效的 https 链接', errFetchFail: '下载失败（离线，或该网站不允许跨域下载）', errTimeout: '超时', errHttp: '服务器返回 {s}', errSrcOther: '该链接现在提供的是另一个应用', errTooBig: '文件太大',
+  takeTitle: '{a} 想要接替', takeAct: '接替', takeDone: '{name} 已完成接替', takenTag: '已被接替', takenBy: '已由它接替', replacesOf: '接替', uninstallKidsMove: '它的 {n} 个子应用（{names}）会移到 {h} 下。',
+  takeWarn: '这是一个分叉版本：它不是原发布者签名的（只有原发布者能更新原应用），也看不到原应用的牌桌、房间和排行榜。只有信任它的发布者时才让它接替。',
+  takeSamePub: '与被接替的应用是同一个发布者。',
+  takeOn: '让 {a} 接替 {b}（移除 {b} 后，它下面的子应用改挂到这里）',
+  takeData: '复制 {b} 的本地数据', takeRemove: '卸载 {b}', takeRemoveKids: '卸载 {b}，并把它的 {n} 个子应用移过来',
+  forkTag: '接替 {b} · 其他发布者', forkTip: '声称接替你已安装的应用。任何人都可以这样声称，安装前请看清发布者。', coreDup: '同版本号的不同构建', coreDupTip: '有多个不同构建声称是这个版本号。版本号可以伪造，请看清是谁在用哪个构建。',
 });
 Object.assign(I18N['zh-TW'], {
   coreTitle: '平台版本', coreRunning: '目前執行', coreSrc_embedded: '本檔案內建', coreSrc_installed: '已安裝的更新', coreSrc_dev: '開發版',
@@ -918,5 +930,11 @@ Object.assign(I18N['zh-TW'], {
   fromUrlWarn: '來自 {h}。之後每天會在這裡檢查一次更新，每次更新都需要你確認。',
   appSourceHint: '每天檢查一次是否有新的簽章版本（上次檢查 {t}）。新版本放在「待安裝」裡，由你決定是否安裝。',
   appUpToDate: '已是最新版本', appSrcErr: '檢查更新失敗：{e}',
-  errBadUrl: '不是有效的 https 連結', errFetchFail: '下載失敗（離線，或該網站不允許跨來源下載）', errTimeout: '逾時', errHttp: '伺服器回應 {s}', errSrcOther: '該連結現在提供的是另一個應用', errTooBig: '檔案太大', coreDup: '同版本號的不同建置', coreDupTip: '有多個不同建置聲稱是這個版本號。版本號可以偽造，請看清是誰在用哪個建置。',
+  errBadUrl: '不是有效的 https 連結', errFetchFail: '下載失敗（離線，或該網站不允許跨來源下載）', errTimeout: '逾時', errHttp: '伺服器回應 {s}', errSrcOther: '該連結現在提供的是另一個應用', errTooBig: '檔案太大',
+  takeTitle: '{a} 想要接替', takeAct: '接替', takeDone: '{name} 已完成接替', takenTag: '已被接替', takenBy: '已由它接替', replacesOf: '接替', uninstallKidsMove: '它的 {n} 個子應用（{names}）會移到 {h} 下。',
+  takeWarn: '這是一個分叉版本：它不是原發佈者簽章的（只有原發佈者能更新原應用），也看不到原應用的牌桌、房間和排行榜。只有信任它的發佈者時才讓它接替。',
+  takeSamePub: '與被接替的應用是同一個發佈者。',
+  takeOn: '讓 {a} 接替 {b}（移除 {b} 後，它下面的子應用改掛到這裡）',
+  takeData: '複製 {b} 的本機資料', takeRemove: '解除安裝 {b}', takeRemoveKids: '解除安裝 {b}，並把它的 {n} 個子應用移過來',
+  forkTag: '接替 {b} · 其他發佈者', forkTip: '聲稱接替你已安裝的應用。任何人都可以這樣聲稱，安裝前請看清發佈者。', coreDup: '同版本號的不同建置', coreDupTip: '有多個不同建置聲稱是這個版本號。版本號可以偽造，請看清是誰在用哪個建置。',
 });

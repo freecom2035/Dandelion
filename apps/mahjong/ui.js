@@ -55,9 +55,9 @@ async function loadNames() {
   try { const r = await dapp.users.info(pks); for (const [pk, v] of Object.entries(r || {})) S.names[pk] = v.name || pk.slice(0, 6); schedule(); } catch (e) { /* cosmetic */ }
 }
 const HON = ['东', '南', '西', '北', '中', '发', '白'], HON_EN = ['E', 'S', 'W', 'N', 'C', 'F', 'P'];
-function tileHtml(id, c, cls = '') {
+function tileHtml(id, c, cls = '', ex = '') {
   if (id === null || id === undefined || id < 0) return `<div class="tl back ${cls}"></div>`;
-  const t = id >> 2, dc = c === undefined ? '' : ` data-c="${c}"`;
+  const t = id >> 2, dc = (c === undefined ? '' : ` data-c="${c}"`) + ex;
   if (t < 27) { const s = (t / 9) | 0; return `<div class="tl s${s} ${cls}"${dc}><b>${(t % 9) + 1}</b><i>${lang === 'en' ? ['m', 's', 'p'][s] : ['万', '条', '筒'][s]}</i></div>`; }
   const h = t - 27, hc = h === 4 ? 'hz' : h === 5 ? 'hf' : h === 6 ? 'hb' : '';
   const txt = lang === 'zh-TW' ? ['東', '南', '西', '北', '中', '發', '白'][h] : HON[h];
@@ -81,8 +81,8 @@ function renderTop() {
 function seatBox(G, s, me, turn) {
   const id = K.seats[s], isT = turn.includes(s), secs = isT ? Math.floor((Date.now() - S.turnAt) / 1000) : 0;
   const melds = G.melds[s].map((m) => `<div class="meld">${m.cs.map((c) => tileHtml(m.k === 'angang' && s !== me && K.stage === 'play' ? null : tileOf(c), undefined, 'sm')).join('')}</div>`).join('');
-  const lastDis = G.claim && G.claim.from === s ? G.claim.c : -1;
-  const river = G.disc[s].map((c) => tileHtml(tileOf(c), undefined, 'sm' + (c === lastDis ? ' hot' : ''))).join('');
+  const L = S.ld && S.ld.s === s ? S.ld : null, age = L ? Date.now() - L.at : 1e9;
+  const river = G.disc[s].map((c) => (L && c === L.c ? tileHtml(tileOf(c), undefined, 'sm hot' + (age < 360 ? ' fresh' : ''), age < 360 ? ` style="--ad:-${age}ms"` : '') : tileHtml(tileOf(c), undefined, 'sm'))).join('');
   const conceal = s === me ? '' : `<span class="ct">🀫${G.hands[s].length}</span>`;
   return `<div class="${isT ? 'turn' : ''}" style="display:flex;flex-direction:column;align-items:center;gap:6px"><div class="who"><b>${esc(windOf(G, s))}</b>${avatar(id)}<span class="nm">${esc(nm(id))}</span>${conceal}${isT ? ` <span class="timer">⏱${secs}s</span>` : ''}${K.tb.away.includes(id) ? ' 📴' : ''}</div>${melds ? `<div class="melds">${melds}</div>` : ''}<div class="river">${river}</div></div>`;
 }
@@ -94,10 +94,32 @@ function renderFelt() {
   const me = tk.mySeat(), base = me < 0 ? 0 : me, turn = K.stage === 'play' ? MJ.turn(G) : [];
   const key = JSON.stringify(turn) + ':' + K.log.length; if (key !== S.turnKey) { S.turnKey = key; S.turnAt = Date.now(); }
   const at = (r) => (base + r) % 4;
+  trackDiscards(G, t.play);
   felt.innerHTML = `<div class="side sT">${seatBox(G, at(2), me, turn)}</div>
     <div class="side" style="grid-column:1;grid-row:2">${seatBox(G, at(3), me, turn)}</div>
     <div class="mid" style="grid-row:2">${centerHtml()}<div style="margin-top:8px">${seatBox(G, at(0), me, turn)}</div></div>
     <div class="side" style="grid-column:3;grid-row:2">${seatBox(G, at(1), me, turn)}</div>${S.rules ? overlayRules() : ''}`;
+}
+function trackDiscards(G, hand) {
+  if (S.dHand !== hand) { S.dHand = hand; S.dl = [0, 0, 0, 0]; S.ld = null; }
+  const from = G.claim ? G.claim.from : -1;
+  for (let s = 0; s < 4; s++) {
+    const d = G.disc[s];
+    if (d.length > S.dl[s] && (from < 0 || from === s)) S.ld = { s, c: d[d.length - 1], at: Date.now() };
+    S.dl[s] = d.length;
+  }
+  if (S.ld && !G.disc[S.ld.s].includes(S.ld.c)) S.ld = null;
+}
+function sizeVars(n) {
+  const W = innerWidth || 800, H = innerHeight || 600, el = $('#hand');
+  const fit = Math.floor(((el && el.clientWidth) || W) - 20 - 14 - 2 * n) / n;
+  const tw = Math.round(Math.max(20, Math.min(fit, Math.max(34, Math.min(54, H * 0.075)))));
+  const side = document.querySelector('.felt .side:not(.sT)'), sideW = (side && side.clientWidth) || 96;
+  const sw = Math.max(18, Math.min(30, Math.round(tw * 0.85), Math.floor(sideW / (sideW >= 140 ? 5 : 4)) - 2));
+  if (tw === S.tw && sw === S.sw) return;
+  S.tw = tw; S.sw = sw;
+  document.documentElement.style.setProperty('--tw', tw + 'px');
+  document.documentElement.style.setProperty('--sw', sw + 'px');
 }
 function centerHtml() {
   const G = K.G, t = K.tb, n = K.seats.length;
@@ -109,9 +131,11 @@ function centerHtml() {
   if (me >= 0 && G.rv.some(([c, to]) => to === me && K.mine[c] === undefined)) h += `<div class="msg">${esc(T('keys'))}</div>`;
   else if (G.ph === 'claim') {
     const C = G.claim;
-    h += `<div class="sub">${esc(T(C.rob ? 'robOn' : 'claimOn', { n: nm(K.seats[C.from]) }))}</div><div>${tileHtml(tileOf(C.c))}</div>`;
+    h += `<div class="sub">${esc(T(C.rob ? 'robOn' : 'claimOn', { n: nm(K.seats[C.from]) }))}</div><div>${tileHtml(tileOf(C.c), undefined, 'big')}</div>`;
     if (!MJ.turn(G).includes(me)) h += `<div class="sub">${esc(T('claimWait'))}</div>`;
-  } else { const tn = MJ.turn(G); if (tn.length) h += `<div class="msg">${esc(tn.includes(me) ? T('yourTurn') : T('waitFor', { n: nm(K.seats[tn[0]]) }))}</div>`; }
+  } else {
+    if (S.ld) h += `<div class="sub">${esc(T('claimOn', { n: nm(K.seats[S.ld.s]) }))}</div><div>${tileHtml(tileOf(S.ld.c), undefined, 'big')}</div>`;
+    const tn = MJ.turn(G); if (tn.length) h += `<div class="msg">${esc(tn.includes(me) ? T('yourTurn') : T('waitFor', { n: nm(K.seats[tn[0]]) }))}</div>`; }
   if (K.bad) h += `<div class="sub" style="color:#ffb3b3">${esc(T('hostBad', { e: K.bad }))}</div>`;
   if (t.away.length) h += `<div class="sub" style="color:#ffd08a">📴 ${esc(T('away'))}</div>`;
   return h;
@@ -159,8 +183,6 @@ function renderHand() {
   const drawn = G.ph === 'act' && G.turn === me && cs.includes(G.drawn) ? G.drawn : -1;
   const main = cs.filter((c) => c !== drawn).sort((a, b) => tileOf(a) - tileOf(b));
   if (!cs.includes(S.sel)) S.sel = -1;
-  const W = el.clientWidth || 800, n = cs.length + 1, tw = Math.max(26, Math.min(46, Math.floor((W - 30) / n) - 2));
-  el.style.setProperty('--tw', tw + 'px');
   el.innerHTML = main.map((c) => tileHtml(tileOf(c), c, S.sel === c ? 'sel' : '')).join('') + (drawn >= 0 ? `<span class="gap"></span>${tileHtml(tileOf(drawn), drawn, S.sel === drawn ? 'sel' : '')}` : '');
 }
 function actions() {
@@ -195,7 +217,7 @@ function renderBar() {
   $('#hint').textContent = o.hint || '';
 }
 function render() {
-  try { renderTop(); renderFelt(); renderHand(); renderBar(); } catch (e) { console.error(e); }
+  try { sizeVars(14); renderTop(); renderFelt(); renderHand(); renderBar(); } catch (e) { console.error(e); }
   if (K.lastErr && K.lastErr !== S.lastErr) { S.lastErr = K.lastErr; toast(T('rej', { e: K.lastErr })); setTimeout(() => { if (K.lastErr === S.lastErr) K.lastErr = ''; S.lastErr = ''; }, 3000); }
   loadNames();
 }
@@ -215,6 +237,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('dblclick', (e) => { const tl = e.target.closest('#hand .tl[data-c]'); if (tl) discard(+tl.dataset.c); });
 addEventListener('resize', schedule);
 setInterval(() => { if (K.G && K.stage === 'play') schedule(); }, 1000);
+addEventListener('resize', schedule);
 dapp.on('table', schedule);
 dapp.ready().then((info) => {
   const l = info.locale || 'en';

@@ -1,6 +1,6 @@
 {
   "name": "mahjong",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "api": 1,
   "icon": "🀄",
   "title": { "en": "Mahjong", "zh-CN": "麻将", "zh-TW": "麻將" },

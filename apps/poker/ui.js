@@ -82,7 +82,15 @@ function cardHtml(id, c, cls = '') {
   if (k.s === 4) return `<div class="cd jk ${red ? 'red' : ''} ${cls}"${dc}><b>JOKER</b><span class="big">${k.r === 17 ? '★' : '☆'}</span></div>`;
   return `<div class="cd ${red ? 'red' : ''} ${cls}"${dc}><b>${rankTxt(k.r)}</b><i>${SUIT[k.s]}</i><span class="big">${SUIT[k.s]}</span></div>`;
 }
-const smallCards = (cs) => `<div class="cards">${cs.map((c) => cardHtml(K.mine[c], undefined, 'sm')).join('')}</div>`;
+const smallCards = (cs) => `<div class="cards" style="--po:${cs.length > 9 ? -0.68 : cs.length > 5 ? -0.62 : -0.56}">${cs.map((c) => cardHtml(K.mine[c], undefined, 'sm')).join('')}</div>`;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+function sizeVars() {
+  const W = innerWidth || 800, H = innerHeight || 600, cw = Math.round(clamp(Math.min(H * 0.1, W / 7.5), 40, 72));
+  if (cw === S.cw) return;
+  S.cw = cw;
+  document.documentElement.style.setProperty('--cw', cw + 'px');
+  document.documentElement.style.setProperty('--sw', Math.round(clamp(cw * 0.78, 32, 54)) + 'px');
+}
 const lvTxt = (r) => rankTxt(r);
 const trumpTxt = (G) => (G.trump === 4 ? T('nt') : SUIT[G.trump]) + lvTxt(G.rank);
 
@@ -159,7 +167,14 @@ function renderFelt() {
   const turn = inHand && K.stage === 'play' ? ENG.turn(G) : [];
   const tkKey = JSON.stringify(turn) + ':' + K.log.length; if (tkKey !== S.turnKey) { S.turnKey = tkKey; S.turnAt = Date.now(); }
   let h = '';
-  const plays = inHand ? playsOf(G) : [];
+  const plays = inHand ? playsOf(G) : [], now = Date.now();
+  if (S.pHand !== t.play) { S.pHand = t.play; S.pSig = []; S.pAt = []; }
+  let lastS = -1;
+  for (let s = 0; s < n; s++) {
+    const sig = plays[s] ? JSON.stringify(plays[s]) : '';
+    if (sig !== (S.pSig[s] || '')) { S.pSig[s] = sig; S.pAt[s] = sig ? now : 0; }
+    if (sig && S.pAt[s] && (lastS < 0 || S.pAt[s] > S.pAt[lastS])) lastS = s;
+  }
   for (let s = 0; s < n; s++) {
     const id = seats[s], pos = rel(s, n, me);
     const cnt = inHand && G.hands ? G.hands[s].length : null;
@@ -170,7 +185,8 @@ function renderFelt() {
       h += `<div class="st">${inHand ? seatStatus(G, s) : id ? (TK.isBot(id) || t.ready.includes(id) ? '✅ ' + T('isReady') : '⏳ ' + T('notReady')) : ''}${isT ? ` <span class="timer">⏱${secs}s</span>` : ''}</div></div>`;
     } else if (inHand) h += `<div class="seat p-b ${isT ? 'turn' : ''}" style="bottom:auto;top:calc(100% - 34px)"><div class="st">${seatStatus(G, s)}${isT ? ` <span class="timer">⏱${secs}s</span>` : ''}</div></div>`;
     const p = plays[s];
-    if (p) h += `<div class="play q-${pos} ${p.win ? 'win' : ''}">${p.cs ? smallCards(p.cs) : ''}${p.word ? `<div class="word">${esc(p.word)}</div>` : ''}</div>`;
+    const age = p ? now - (S.pAt[s] || 0) : 1e9, fresh = age < 340;
+    if (p) h += `<div class="play q-${pos} ${p.win ? 'win' : ''} ${s === lastS && n > 1 ? 'last' : ''} ${fresh ? 'fresh' : ''}"${fresh ? ` style="--ad:-${age}ms"` : ''}>${p.cs ? smallCards(p.cs) : ''}${p.word ? `<div class="word">${esc(p.word)}</div>` : ''}</div>`;
   }
   h += `<div class="center">${centerHtml()}</div>`;
   if (!inHand) h += overlayLobby();
@@ -249,7 +265,7 @@ function renderHand() {
   const cs = myHand().filter((c) => K.mine[c] !== undefined && K.mine[c] >= 0);
   for (const c of [...S.sel]) if (!cs.includes(c)) S.sel.delete(c);
   cs.sort((a, b) => sortKey(G, K.mine[b]) - sortKey(G, K.mine[a]));
-  const W = el.clientWidth || 800, cw = W < 600 ? 40 : 50, ov = Math.min(-cw * 0.42, cs.length > 1 ? (W - 24 - cw) / (cs.length - 1) - cw : 0);
+  const W = el.clientWidth || 800, cw = S.cw || 46, ov = Math.min(-cw * 0.42, cs.length > 1 ? (W - 24 - cw) / (cs.length - 1) - cw : 0);
   el.style.setProperty('--cw', cw + 'px'); el.style.setProperty('--ov', ov + 'px');
   el.innerHTML = cs.map((c) => {
     const id = K.mine[c];
@@ -345,7 +361,7 @@ function renderBar() {
   $('#hint').textContent = o.hint || '';
 }
 function render() {
-  try { renderTop(); renderFelt(); renderHand(); renderBar(); } catch (e) { console.error(e); }
+  try { sizeVars(); renderTop(); renderFelt(); renderHand(); renderBar(); } catch (e) { console.error(e); }
   if (K.lastErr && K.lastErr !== S.lastErr) { S.lastErr = K.lastErr; toast(T('rej', { e: K.lastErr })); setTimeout(() => { if (K.lastErr === S.lastErr) K.lastErr = ''; S.lastErr = ''; }, 3000); }
   loadNames();
 }
@@ -376,6 +392,7 @@ document.addEventListener('change', (e) => {
 });
 addEventListener('resize', schedule);
 setInterval(() => { if (K.G && K.stage === 'play') schedule(); }, 1000);
+addEventListener('resize', schedule);
 
 /* cards received mid-hand (landlord kitty, tribute, banker kitty) glow until the next click */
 let lastHandSet = '';

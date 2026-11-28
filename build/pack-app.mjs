@@ -56,7 +56,9 @@ for (const name of names) {
   });
   let parent = man.parent || '';
   if (parent.startsWith('@')) parent = T.appKeyOf(parent.slice(1), pub);
+  const replaces = Array.isArray(man.replaces) ? man.replaces.map((k) => (k.startsWith('@') ? T.appKeyOf(k.slice(1), pub) : k)) : undefined;
   const pkg = { format: 'dandelion-app', v: 1, api: 1, ...man, parent, pub, html, created: Date.now() };
+  if (replaces) pkg.replaces = replaces;
   if (!parent) { delete pkg.parent; delete pkg.slot; }
   const signed = T.signPackage(pkg, seed);
   await T.verifyPackage(signed);

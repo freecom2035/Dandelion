@@ -553,6 +553,15 @@ JSON, ≤ 4 MiB:
   higher version. Clients MUST ask the user before installing third-party
   updates. If the update requests new permissions, those MUST be confirmed
   separately. The reference client keeps one previous version for rollback.
+- **Forks** (`replaces`, optional): up to 4 app keys this app takes over from,
+  e.g. a community fork of an abandoned app. Only the original key can update
+  an app, so a fork is always a different app (own key, data, scope, rooms and
+  tables). Anyone can claim `replaces`, so clients MUST NOT act on it without
+  the user: they show it with the fork's publisher, never count it as an
+  update, and ask whether to take over. On takeover the client records
+  `old → new`, MAY copy the old app's local data if the user asks, and, once
+  the old app is uninstalled, treats `parent = old` as `parent = new` (child
+  apps move instead of being removed). Old clients ignore the field.
 
 ### 17.2 Distribution
 

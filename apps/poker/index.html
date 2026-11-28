@@ -24,7 +24,9 @@ select{font:inherit;color:inherit;background:var(--panel2,#1d2029);border:1px so
 .seat{position:absolute;display:flex;flex-direction:column;align-items:center;gap:4px;width:150px;text-align:center}
 .seat .who{display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:12px;background:rgba(0,0,0,.35);border:2px solid transparent;max-width:150px}
 .seat.turn .who{border-color:var(--ac,#f6b93b);box-shadow:0 0 0 3px color-mix(in srgb,var(--ac,#f6b93b) 30%,transparent)}
-.seat .nm{font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:90px}
+.seat .who{overflow:hidden}
+.seat .nm{font-weight:700;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:90px;min-width:0;flex:0 1 auto}
+.seat .av,.seat .ct{flex:none}
 .seat .ct{font-size:12px;color:#ffe9a8;font-variant-numeric:tabular-nums}
 .seat .st{font-size:12px;color:#eee;min-height:16px}
 .av{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font-size:11px;font-weight:800;color:#1a1300;flex:none}
@@ -43,6 +45,11 @@ select{font:inherit;color:inherit;background:var(--panel2,#1d2029);border:1px so
 .play.q-b{left:50%;bottom:60px;transform:translateX(-50%)}
 .play .word{font-size:15px;font-weight:700;color:#fff;text-shadow:0 1px 3px #000;padding-top:10px}
 .play.win .cd{box-shadow:0 0 0 2px var(--ac,#f6b93b)}
+.play.q-l{--fx:-40px}.play.q-r{--fx:40px}.play.q-t,.play.q-tl,.play.q-tr{--fy:-34px}.play.q-b{--fy:44px}
+.play.fresh .cd,.play.fresh .word{animation:cdIn .34s cubic-bezier(.2,.8,.3,1) both;animation-delay:var(--ad,0ms)}
+.play.last .cards{filter:drop-shadow(0 0 7px rgba(255,226,140,.7))}
+@keyframes cdIn{from{opacity:0;transform:translate(var(--fx,0),var(--fy,0)) scale(.86)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.play.fresh .cd,.play.fresh .word{animation:none}}
 .center{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);text-align:center;color:#f2f2f2;max-width:56%;pointer-events:none}
 .center .msg{font-size:15px;font-weight:600;text-shadow:0 1px 3px #000}
 .center .sub{font-size:12.5px;opacity:.85;margin-top:4px}
@@ -58,7 +65,7 @@ select{font:inherit;color:inherit;background:var(--panel2,#1d2029);border:1px so
 .cd.sm{--w:var(--sw,30px)}
 .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center}
 .cards{display:flex;justify-content:center}
-.cards .cd+.cd{margin-left:calc(var(--w)*-.58)}
+.cards .cd+.cd{margin-left:calc(var(--w)*var(--po,-.58))}
 .hand{display:flex;justify-content:center;padding:18px 10px 6px;min-height:calc(var(--cw,46px)*1.4 + 26px)}
 .hand .cd{cursor:pointer;margin-left:var(--ov,-26px)}
 .hand .cd:first-child{margin-left:0}
@@ -86,11 +93,11 @@ td.num{font-variant-numeric:tabular-nums;text-align:right}
 .prog{width:220px;height:6px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden;margin:8px auto 0}.prog i{display:block;height:100%;background:var(--ac,#f6b93b);transition:width .3s}
 .timer{font-variant-numeric:tabular-nums;font-size:11px;color:#ffe9a8}
 @media (max-width:700px){
-  .seat{width:104px}.seat .nm{max-width:60px}
+  .seat{width:104px}.seat .nm{max-width:60px}.seat .who{padding:3px 6px;gap:4px}
   .p-l{left:4px}.p-r{right:4px}
-  .play.q-l{left:96px}.play.q-r{right:96px}
+  .play.q-l{left:114px}.play.q-r{right:114px}
   .p-tl{left:22%}.p-tr{left:78%}.play.q-tl{left:22%}.play.q-tr{left:78%}
-  .center{max-width:70%}
+  .center{max-width:70%;top:60%}
 }
 </style>
 </head>
