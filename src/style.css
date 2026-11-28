@@ -175,12 +175,12 @@ label.f{display:block;font-size:12.5px;color:var(--tx2);margin:12px 0 6px;font-w
 /* modal */
 .mask{position:fixed;inset:0;background:rgba(5,8,14,.55);backdrop-filter:blur(3px);display:grid;place-items:center;z-index:50;animation:fade .15s;padding:16px}
 @keyframes fade{from{opacity:0}}
-.modal{width:min(620px,100%);max-height:min(88vh,900px);display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line2);border-radius:18px;box-shadow:var(--sh);animation:pop .18s ease}
+.modal{width:min(620px,100%);min-width:0;max-width:100%;max-height:min(88vh,900px);display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line2);border-radius:18px;box-shadow:var(--sh);animation:pop .18s ease}
 .modal.wide{width:min(900px,100%)}
 @keyframes pop{from{transform:scale(.97);opacity:0}}
 .modal .mh{flex-shrink:0;display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--line)}
 .modal .mh h3{margin:0;font-size:16px;flex:1}
-.modal .mb{padding:16px 20px;overflow:auto;flex:1;min-height:0}
+.modal .mb{padding:16px 20px;overflow:auto;flex:1;min-height:0;min-width:0;overflow-wrap:anywhere}
 .modal .mf{flex-shrink:0;display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--line)}
 .tabs{flex-shrink:0;display:flex;gap:4px;padding:8px 12px 0;border-bottom:1px solid var(--line);overflow-x:auto}
 .tabs button{border:0;background:none;padding:9px 12px;cursor:pointer;color:var(--tx2);border-bottom:2px solid transparent;white-space:nowrap}
@@ -296,5 +296,6 @@ pre.spec{white-space:pre-wrap;font:12.5px/1.6 var(--mono);background:var(--bg2);
   .bar{padding:10px 12px}
   .kv{grid-template-columns:1fr}
   #appPane{grid-column:1/2}
+  .modal .tabs{flex-wrap:wrap;padding:6px 8px 0}.modal .tabs button{padding:8px 10px}
 }
 .back{display:none}

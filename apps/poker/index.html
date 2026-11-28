@@ -66,7 +66,7 @@ select{font:inherit;color:inherit;background:var(--panel2,#1d2029);border:1px so
 .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center}
 .cards{display:flex;justify-content:center}
 .cards .cd+.cd{margin-left:calc(var(--w)*var(--po,-.58))}
-.hand{display:flex;justify-content:center;padding:18px 10px 6px;min-height:calc(var(--cw,46px)*1.4 + 26px)}
+.hand{display:flex;flex-direction:column;align-items:center;padding:18px 10px 6px;min-height:calc(var(--cw,46px)*1.4 + 26px)}.hand .hrow{display:flex;justify-content:center}.hand.two .hrow+.hrow{margin-top:calc(var(--cw,46px)*-.78)}
 .hand .cd{cursor:pointer;margin-left:var(--ov,-26px)}
 .hand .cd:first-child{margin-left:0}
 .hand .cd.sel{transform:translateY(-16px)}

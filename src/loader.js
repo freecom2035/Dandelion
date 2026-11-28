@@ -9,6 +9,10 @@
   const newer = (a, b) => { const x = vn(a), y = vn(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
   const boot = { get() { try { return JSON.parse(localStorage.getItem(BOOT) || 'null'); } catch { return null; } }, set(v) { try { localStorage.setItem(BOOT, JSON.stringify(v)); } catch { /* storage off */ } } };
   const fatal = (e) => { const d = document.createElement('pre'); d.style.cssText = 'padding:20px;white-space:pre-wrap;font:14px monospace'; d.textContent = 'Dandelion could not start: ' + (e && e.message ? e.message : e); document.body.appendChild(d); };
+  /* until the interface replaces the start page (#boot), errors are shown on it */
+  const bootErr = (m) => { const b = $('boot-err'); if (b) { b.style.display = 'block'; b.textContent += (b.textContent ? '\n' : '') + String(m).slice(0, 300); } };
+  addEventListener('error', (e) => bootErr(e.message || e.error || 'error'));
+  addEventListener('unhandledrejection', (e) => bootErr('unhandled: ' + ((e.reason && e.reason.message) || e.reason)));
   let started = false, failed = null;
   function run(text, pkg, src, rec) {
     if (started) return; started = true;

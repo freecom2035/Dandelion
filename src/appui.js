@@ -64,7 +64,7 @@ Object.assign(UI, {
       const ups = new Map(Apps.updates().map((d) => [d.info.key, d]));
       const upBtn = (r) => { const d = ups.get(r.key); return d ? `<button class="btn pri sm" data-act="appAtt" data-h="${d.a.h}" data-e="${d.r.id}" title="${esc(t('updateFrom', { a: r.version, b: d.info.version }))}">⬆ v${esc(d.info.version)}</button>` : ''; };
       const kinNew = (r) => { const n = Apps.related(r.key).filter((x) => !x.inst && (x.disc || x.offer)).length; return n ? `<span class="tag ac" title="${esc(t('kinNewTip'))}">🧬 ${t('kinNew', { n })}</span>` : ''; };
-      const card = (r, depth) => `<div class="card appcard ${this.v.sel === r.key ? 'on' : ''}" style="margin-left:${depth * 22}px" data-go="#/apps/${r.key}">
+      const card = (r, depth) => `<div class="card appcard ${this.v.sel === r.key ? 'on' : ''}" style="margin-left:${depth * 22}px;width:calc(100% - ${depth * 22}px)" data-go="#/apps/${r.key}">
         <div class="row">${appIco(r)}<div class="grow" style="min-width:0"><div class="row"><b class="ell">${esc(Apps.title(r))}</b><span class="tag">v${esc(r.version)}</span>${r.builtin ? `<span class="tag ac">${t('builtin')}</span>` : ''}${kinNew(r)}</div>
         <div class="small muted ell">${esc(locText(r.desc, 160))}</div></div>
         <div class="row" style="gap:6px">${upBtn(r)}<button class="btn sm" data-go="#/a/${Apps.chainOf(r.key).join('/')}">${t('open')}</button></div></div></div>`;

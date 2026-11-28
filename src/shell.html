@@ -32,7 +32,17 @@
 <script type="application/json" id="dandelion-core">/*@@CORE@@*/</script>
 </head>
 <body>
-<div id="app"></div>
+<div id="app"><div id="boot" style="grid-column:1/-1;max-width:560px;margin:12vh auto 0;padding:24px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif">
+<div style="font-size:40px">✿</div>
+<div style="font-size:20px;font-weight:600;margin:4px 0 12px">Dandelion 正在启动… <span style="font-weight:400;opacity:.6">Starting…</span></div>
+<div style="opacity:.8">如果一直停在这个页面，说明当前打开方式不能运行这个应用：</div>
+<ul style="opacity:.8;padding-left:20px;margin:6px 0 14px">
+<li>在微信 / QQ 里：点右上角「···」，选「在浏览器打开」或「用其他应用打开」，用 Safari、Chrome、Edge 等浏览器打开。</li>
+<li>文件预览、邮件附件预览也不能运行，请先保存到手机或电脑，再用浏览器打开。</li>
+</ul>
+<div style="opacity:.6;font-size:13px">If this page stays, open the file in a web browser (Chrome, Edge, Safari, Firefox). In WeChat: tap ··· → Open in browser.</div>
+<pre id="boot-err" style="display:none;margin-top:14px;padding:10px;border-radius:8px;background:rgba(127,127,127,.15);white-space:pre-wrap;font:12px/1.5 monospace"></pre>
+</div></div>
 <div id="toasts"></div>
 <script id="dandelion-loader">
 /*@@LOADER@@*/

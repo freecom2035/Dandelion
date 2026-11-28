@@ -265,16 +265,19 @@ function renderHand() {
   const cs = myHand().filter((c) => K.mine[c] !== undefined && K.mine[c] >= 0);
   for (const c of [...S.sel]) if (!cs.includes(c)) S.sel.delete(c);
   cs.sort((a, b) => sortKey(G, K.mine[b]) - sortKey(G, K.mine[a]));
-  const W = el.clientWidth || 800, cw = S.cw || 46, ov = Math.min(-cw * 0.42, cs.length > 1 ? (W - 24 - cw) / (cs.length - 1) - cw : 0);
-  el.style.setProperty('--cw', cw + 'px'); el.style.setProperty('--ov', ov + 'px');
-  el.innerHTML = cs.map((c) => {
+  /* on a narrow screen a long hand goes on two rows, so each card keeps a tappable strip */
+  const W = el.clientWidth || 800, cw = S.cw || 46, step = (n) => (n > 1 ? (W - 24 - cw) / (n - 1) : cw);
+  const rows = cs.length > 12 && step(cs.length) < cw * 0.5 ? [cs.slice(0, Math.ceil(cs.length / 2)), cs.slice(Math.ceil(cs.length / 2))] : [cs];
+  const ov = Math.min(-cw * 0.42, rows[0].length > 1 ? step(rows[0].length) - cw : 0);
+  el.style.setProperty('--cw', cw + 'px'); el.style.setProperty('--ov', ov + 'px'); el.classList.toggle('two', rows.length > 1);
+  el.innerHTML = rows.map((r) => `<div class="hrow">${r.map((c) => {
     const id = K.mine[c];
     let cls = S.sel.has(c) ? 'sel' : '';
     if (G.mode === 'gd' && GD.wild(id, G.lv)) cls += ' wild';
     if ((G.mode === 'tlj' || G.mode === 'zpy') && G.ph !== 'decl' && SJ.isTrump(id, SJ.ctxOf(G))) cls += ' tr';
     if (S.newCs.has(c)) cls += ' new';
     return cardHtml(id, c, cls);
-  }).join('');
+  }).join('')}</div>`).join('');
 }
 const selIds = () => [...S.sel].map((c) => K.mine[c]);
 function actions() {
