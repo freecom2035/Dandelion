@@ -92,7 +92,7 @@ const Guard = {
     if (this.rej.size > 50000) { let i = 0; for (const k of this.rej.keys()) { this.rej.delete(k); if (++i >= 10000) break; } }
     this.nRej++; this.why[why] = (this.why[why] || 0) + 1;
     const now = Date.now();
-    if (why === 'muted' || ev.t < now - 3600e3) return;
+    if (why === 'muted' || why === 'content' || ev.t < now - 3600e3) return;
     const s = this.stat(ev.a); s.hits = s.hits.filter((t) => t > now - 3600e3); s.hits.push(now);
     if (s.hits.length >= 15 && this.tier(ev.a, ev.b) === 'new') { this.muted[ev.a] = now + 864e5; this.ver++; kvSet('muted', this.muted); UI.schedule(); }
   },

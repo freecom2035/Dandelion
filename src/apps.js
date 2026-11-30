@@ -482,6 +482,7 @@ const Apps = {
         const type = str(p.type, 24); if (!/^[a-z0-9_-]{1,24}$/.test(type)) throw new Error('badType');
         const c = { app: inst.key, type, d: plainData(p.d ?? null, AL.EVENT) };
         try { if (canon(c).length > AL.EVENT) throw new Error('tooBig'); } catch (e) { throw new Error(e.message === 'tooBig' ? 'tooBig' : 'nonInteger'); }
+        if (!appEvOk({ k: 'app', c })) throw new Error('rejected');
         if (!Gov.take('apppub:' + inst.key, 30)) throw new Error('rate');
         const ev = await publish('app', appScope(inst.key), '', c);
         return ev.id;
@@ -552,6 +553,7 @@ const Apps = {
         location.hash = '#/a/' + inst.ck + '/' + c.key + (path ? ':' + path : ''); return true;
       }
       case 'platform.openApps': location.hash = '#/apps'; return true;
+      case 'ui.openUser': { const pk = str(p.pk, 64); if (!HEX64.test(pk)) throw new Error('badData'); location.hash = '#/u/' + pk; return true; }
       default: throw new Error('unknown');
     }
   },

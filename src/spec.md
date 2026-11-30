@@ -672,6 +672,7 @@ toasts, title, in-app route, user names, `attest.verify`, `crypto.hash`.
   `events`, `room`, `rooms`, `children`, `table`, `tmsg`).
 - Methods: `app.info`; `ui.toast {text, kind}`, `ui.title {text}`,
   `ui.route {path}` (path `^[A-Za-z0-9/_.=&%-]{0,200}$`, reflected in the URL);
+  `ui.openUser {pk}` (opens the platform page listing that user's posts, `#/u/<pk>`);
   `storage.get/set/del/keys`; `identity.me`; `users.info {pks}`;
   `events.publish {type, d}` → event id; `events.query {type?, since?, author?, limit ≤1000}`;
   `attest.sign {stmt}` → `{pk, sig}`; `attest.verify {items: [{pk, sig, stmt}] ≤500}` → `[bool]`;
@@ -884,6 +885,42 @@ group, so no player, the host included, can see or arrange the deck.
 8. **Pacing** (reference tablekit): bots wait `botDelay` (ms, or a function of
    the state); a game may also `hold` bot and autoplay moves while the previous
    move is still animating. Both are local and not part of the protocol.
+
+### 17.14 Fish tank (content-checked built-in app)
+
+The built-in `fishtank` app shows every user's hand-drawn fish swimming in one
+shared tank. It is the only app whose events the core inspects: since there is
+no server to moderate, every client applies the same deterministic check and
+an event that fails it is neither stored nor relayed (`reject` reason `content`).
+The check applies to app events whose `c.app` is the key of the built-in
+`fishtank` package (§17.3); a fork under another key is an ordinary app.
+
+- Allowed types: `fish` and `del`. Anything else under that key is rejected.
+- `del {id}`: the author takes one of their fish back out; clients honour it
+  only when the `del` and the fish have the same author.
+- `fish {v: 1, l, s}`: `l` is a label of at most 12 code points, `s` at most 200
+  strokes `[c, w, pts]` with colour index `c` 0–15, width index `w` 0–2 and `pts` the
+  base64url of byte pairs `x, y` (`x` < 256, `y` < 170, the 256×170 drawing pad),
+  at most 2000 points in all. The drawing needs ≥ 12 points and a bounding box
+  of ≥ 40 px on its long side.
+- Score: the strokes are rasterised with integer arithmetic only (bounding box
+  scaled to 46 px and centred on a 56×56 grid, Bresenham lines 2 px wide, then
+  2×2 sums giving a 28×28 image with values 0–4) and run through a small
+  convolutional network with int8 weights (conv 3×3 1→8, ReLU, max-pool 2;
+  conv 3×3 8→16, ReLU, max-pool 2; dense 784→32, ReLU; dense 32→1). Arithmetic
+  uses only addition, multiplication and comparison of doubles on exactly
+  representable values, so every client computes the same logit. The event is
+  valid when the logit ≥ the model threshold `t`. The weights, scales and `t`
+  are part of the reference file `apps/_lib/fishnet.js`; changing them is a
+  protocol change.
+- The model was trained on the public Quick, Draw! data set (fish, shark, whale
+  and dolphin against about a hundred other classes and random scribbles). It
+  is a filter against obvious non-fish, not a judge of quality.
+- The app shows at most one fish per ~26000 px² of tank (4–24). With more fish
+  they take turns: a fish stays 40–85 s, swims out by the nearest edge, and the
+  least recently shown fish swims in. Each author has at most 5 fish in the tank
+  (the newest). The tank is always white; the viewer can only dim it (auto from
+  19:00 to 7:00, or forced day / night), so a drawing looks as its author drew it.
 
 ## 18. Upgrading from Dandelion BBS 1.x
 

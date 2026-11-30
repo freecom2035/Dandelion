@@ -50,7 +50,7 @@
       return v[l] ?? v[l.split('-')[0]] ?? v.en ?? Object.values(v)[0] ?? '';
     },
     app: ns('app', ['info']),
-    ui: ns('ui', ['toast', 'title', 'route']),
+    ui: Object.assign(ns('ui', ['toast', 'title', 'route']), { openUser: (pk) => call('ui.openUser', { pk }) }),
     storage: {
       get: (k) => call('storage.get', { k }), set: (k, v) => call('storage.set', { k, v }),
       del: (k) => call('storage.del', { k }), keys: () => call('storage.keys'),

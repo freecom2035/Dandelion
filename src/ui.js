@@ -75,9 +75,9 @@ function avatar(pk, size = 24) {
   return `<span class="av" style="width:${size}px;height:${size}px">${svg}</span>`;
 }
 const nameOf = (pk) => { const p = Store.profiles.get(pk); return (p && p.name) || t('anon'); };
-function authorHtml(pk, size, b) {
+function authorHtml(pk, size, b, link) {
   const o = b && ownerOf(b);
-  return `<span class="au" title="${pk}">${avatar(pk, size)}<b class="ell">${esc(nameOf(pk))}</b><span class="fp">#${pk.slice(0, 4)}</span>`
+  return `<span class="au${link ? ' lk' : ''}" title="${pk}"${link ? ` data-go="#/u/${pk}"` : ''}>${avatar(pk, size)}<b class="ell">${esc(nameOf(pk))}</b><span class="fp">#${pk.slice(0, 4)}</span>`
     + (o === pk ? `<span class="tag ac">${t('owner')}</span>` : '') + (pk === App.me.pk ? `<span class="tag">${t('you')}</span>` : '') + '</span>';
 }
 function fileIcon(m) { m = m || ''; return /^image\//.test(m) ? '🖼' : /^audio\//.test(m) ? '🎵' : /^video\//.test(m) ? '🎬' : /pdf/.test(m) ? '📕' : /zip|rar|7z|tar|gzip|compressed/.test(m) ? '🗜' : /^text\//.test(m) ? '📝' : '📄'; }
@@ -211,7 +211,7 @@ function threadCard(r, on, folded) {
   const c = r.c, reps = repliesOf(r), all = attsOf(c), imgs = folded ? [] : all.filter((a) => isImgMime(a.m) && a.s <= 700000).slice(0, 4), files = all.length - all.filter((a) => isImgMime(a.m)).length;
   const pinned = modState(r.b).pins.has(r.id), body = plain(str(c.body, 400));
   return `<button class="card ${on ? 'on' : ''} ${folded ? 'folded' : ''}" data-go="#/t/${r.id}">
-    <div class="row">${authorHtml(r.a, 22, r.b)}<span class="grow"></span><span class="small muted" title="${fullTime(r.t)}">${ago(r.t)}</span></div>
+    <div class="row">${authorHtml(r.a, 22, r.b, true)}<span class="grow"></span><span class="small muted" title="${fullTime(r.t)}">${ago(r.t)}</span></div>
     <h3>${pinned ? '📌 ' : ''}${esc(str(c.title, 200) || t('untitled'))}</h3>
     ${body ? `<div class="ex">${esc(body)}</div>` : ''}
     ${imgs.length ? `<div class="thumbs">${imgs.map((a) => imgBox(a, r, true)).join('')}</div>` : ''}
@@ -219,7 +219,7 @@ function threadCard(r, on, folded) {
 }
 function replyHtml(x) {
   const re = typeof x.c.re === 'string' ? Store.ev.get(x.c.re) : null;
-  return `<article class="post reply" id="p-${x.id}"><div class="hd">${authorHtml(x.a, 26, x.b)}<span class="tm" title="${fullTime(x.t)}">${ago(x.t)}</span>${pendTag(x)}</div>`
+  return `<article class="post reply" id="p-${x.id}"><div class="hd">${authorHtml(x.a, 26, x.b, true)}<span class="tm" title="${fullTime(x.t)}">${ago(x.t)}</span>${pendTag(x)}</div>`
     + (re && re.k === 'reply' && visible(re) ? `<div class="quote" data-act="jump" data-id="${re.id}">↪ <b>${esc(nameOf(re.a))}</b>: ${esc(plain(str(re.c.body, 160)))}</div>` : '')
     + `<div class="body">${md(str(x.c.body, 20000))}</div>${attHtml(x)}${actsHtml(x, false)}</article>`;
 }
@@ -269,6 +269,7 @@ const UI = {
     if ((m = /^#\/t\/([0-9a-f]{64})/.exec(h))) { const r = Store.ev.get(m[1]); this.v = { mode: 'board', b: r ? r.b : this.v.b || LOBBY, t: m[1] }; }
     else if ((m = /^#\/b\/([0-9a-f]{64})/.exec(h))) this.v = { mode: 'board', b: m[1], t: null };
     else if (h === '#/discover') this.v = { mode: 'discover', b: null, t: null };
+    else if ((m = /^#\/u\/([0-9a-f]{64})$/.exec(h))) this.v = { mode: 'user', pk: m[1], b: null, t: null };
     else if (h === '#/notif') { this.v = { mode: 'notif', b: null, t: null }; App.notifSeen = Date.now(); saveApp('notifSeen'); Store.ver++; }
     else if ((m = /^#\/apps(?:\/([a-z0-9.-]+))?$/.exec(h))) this.v = { mode: 'apps', sel: m[1] && APP_KEY.test(m[1]) ? m[1] : null, b: null, t: null };
     else if ((m = /^#\/a\/([a-z0-9./-]+?)(?::(.*))?$/.exec(h))) {
@@ -319,7 +320,7 @@ const UI = {
   renderList() {
     if (this.v.mode === 'apps') { this.viewKey = null; this.renderAppCenter(); return; }
     const v = this.v, bar = $('#listBar'), tools = $('#listTools'), list = $('#threadList');
-    const key = [v.mode, v.b, App.lang, App.joined.includes(v.b), v.b && boardInfo(v.b).name, App.welcome].join('|');
+    const key = [v.mode, v.b, v.pk, v.pk && nameOf(v.pk), App.lang, App.joined.includes(v.b), v.b && boardInfo(v.b).name, App.welcome].join('|');
     if (this.viewKey !== key) {
       this.viewKey = key;
       if (v.mode === 'board') {
@@ -334,6 +335,10 @@ const UI = {
           <div class="row small" style="margin-top:8px"><a href="#" data-act="settings" data-tab="identity">🔑 ${t('backupNow')}</a><span class="grow"></span><a href="#" data-act="dismissWelcome">${t('dismiss')}</a></div></div>` : '';
         setHTML(tools, `<div style="padding:10px 10px 0">${welcome}<div class="search"><span class="muted">⌕</span><input id="q" placeholder="${t('searchPh')}" value="${esc(this.q)}"></div></div>`);
         const qi = $('#q'); if (qi) qi.oninput = () => { this.q = qi.value; this.renderList(); };
+      } else if (v.mode === 'user') {
+        const pf = Store.profiles.get(v.pk);
+        setHTML(bar, `<button class="ibtn" data-act="histBack">←</button>${avatar(v.pk, 30)}<div class="grow" style="min-width:0"><h2 class="ell">${esc(nameOf(v.pk))} <span class="fp mono small muted">#${v.pk.slice(0, 8)}</span></h2><div class="sub ell">${esc(str(pf && pf.bio, 300) || t('userPosts'))}</div></div>`);
+        setHTML(tools, '');
       } else {
         setHTML(bar, `<button class="ibtn mobile-only" data-act="menu">☰</button><div class="grow"><h2>${v.mode === 'discover' ? '🧭 ' + t('discover') : '🔔 ' + t('notifications')}</h2><div class="sub">${v.mode === 'discover' ? t('discoverSub') : t('notifSub')}</div></div>`
           + (v.mode === 'discover' ? `<button class="btn sm" data-act="join">🔗 ${t('joinByCode')}</button><button class="btn pri sm" data-act="newBoard">＋ ${t('newBoard')}</button>` : ''));
@@ -349,6 +354,9 @@ const UI = {
       const fold = fd.length ? `<button class="foldbar" data-act="toggleFolded">${showF ? '▾ ' + t('hideFolded') : '▸ ' + t('foldedN', { n: fd.length })}</button>${showF ? fd.slice(0, 200).map((r) => threadCard(r, r.id === v.t, true)).join('') : ''}` : '';
       setHTML(list, this.lonelyHtml() + (th.length ? th.slice(0, 300).map((r) => threadCard(r, r.id === v.t)).join('') + fold
         : `<div class="empty"><div class="big">${q ? '🔍' : '🌱'}</div>${q ? t('noMatch') : t('noThreads')}${locked ? `<div class="small">${t('lockedN', { n: locked })}</div>` : ''}${q ? '' : `<div style="margin-top:14px"><button class="btn pri" data-act="newThread">＋ ${t('newThread')}</button></div>`}</div>` + fold));
+    } else if (v.mode === 'user') {
+      const ps = App.blocked.has(v.pk) ? [] : [...Store.ev.values()].filter((r) => r.a === v.pk && r.k === 'post' && !isDeleted(r) && !Guard.fold(r)).sort((x, y) => y.t - x.t).slice(0, 200);
+      setHTML(list, ps.length ? ps.map((r) => threadCard(r, false)).join('') : `<div class="empty"><div class="big">🌱</div>${t(App.blocked.has(v.pk) ? 'userBlocked' : 'noUserPosts')}</div>`);
     } else if (v.mode === 'discover') {
       const bs = [...Store.boards.values()].filter((b) => !b.priv && !App.joined.includes(b.id) && !App.blocked.has(b.owner) && !Guard.isMuted(b.owner))
         .map((b) => { const th = threadsOf(b.id); let last = b.t; for (const r of th) last = Math.max(last, Store.lastAct.get(r.id) || r.t); return { b, n: th.length, last }; })
@@ -361,7 +369,7 @@ const UI = {
         const tg = Store.ev.get(r.p); const root = r.k === 'reply' ? Store.ev.get(r.p) : tg && tg.k === 'reply' ? Store.ev.get(tg.p) : tg;
         const title = root && root.k === 'post' ? str(root.c.title, 120) : '';
         const what = r.k === 'reply' ? t('nReplied', { title }) : t('nReacted', { e: str(r.c.e, 16), title });
-        return `<button class="card" data-go="#/t/${root ? root.id : r.p}"><div class="row">${authorHtml(r.a, 22)}<span class="grow"></span><span class="small muted">${ago(r.t)}</span></div><div class="ex" style="margin-top:6px">${esc(what)}</div>${r.k === 'reply' ? `<div class="quote">${esc(plain(str(r.c.body, 160)))}</div>` : ''}</button>`;
+        return `<button class="card" data-go="#/t/${root ? root.id : r.p}"><div class="row">${authorHtml(r.a, 22, '', true)}<span class="grow"></span><span class="small muted">${ago(r.t)}</span></div><div class="ex" style="margin-top:6px">${esc(what)}</div>${r.k === 'reply' ? `<div class="quote">${esc(plain(str(r.c.body, 160)))}</div>` : ''}</button>`;
       }).join('') : `<div class="empty"><div class="big">🔔</div>${t('noNotif')}</div>`);
     }
     this.hydrate(list);
@@ -388,7 +396,7 @@ const UI = {
     const fold = frep.length ? `<button class="foldbar" data-act="toggleFolded" data-id="${r.id}">${showF ? '▾ ' + t('hideFolded') : '▸ ' + t('foldedN', { n: frep.length })}</button>${showF ? `<div class="folded">${frep.slice(0, 300).map(replyHtml).join('')}</div>` : ''}` : '';
     setHTML(bar, `<button class="ibtn back" data-act="back">←</button><div class="grow" style="min-width:0"><div class="sub ell">${bi.priv ? '🔒' : '#'} ${esc(bi.name)}</div><h2 class="ell">${esc(str(c.title, 200) || t('untitled'))}</h2></div>`);
     const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 80, top = body.scrollTop;
-    const html = `<article class="post root" id="p-${r.id}"><div class="hd">${authorHtml(r.a, 30, r.b)}<span class="tm" title="${fullTime(r.t)}">${ago(r.t)}</span>${ms.pins.has(r.id) ? `<span class="tag ac">📌 ${t('pinned')}</span>` : ''}${pendTag(r)}</div>
+    const html = `<article class="post root" id="p-${r.id}"><div class="hd">${authorHtml(r.a, 30, r.b, true)}<span class="tm" title="${fullTime(r.t)}">${ago(r.t)}</span>${ms.pins.has(r.id) ? `<span class="tag ac">📌 ${t('pinned')}</span>` : ''}${pendTag(r)}</div>
       <h1>${esc(str(c.title, 200) || t('untitled'))}</h1><div class="body">${md(str(c.body, 20000))}</div>${attHtml(r)}${actsHtml(r, true)}</article>
       <div class="replies-h">${t('nReplies', { n: reps.length })}</div>${reps.slice(-1000).map(replyHtml).join('') || `<div class="empty small" style="padding:20px">${t('noReplies')}</div>`}${fold}<div style="height:8px"></div>`;
     if (setHTML(body, html)) { body.scrollTop = this._stick && atBottom ? body.scrollHeight : top; this._stick = false; }
@@ -522,6 +530,7 @@ const UI = {
     switch (a) {
       case 'menu': $('#app').classList.toggle('drawer'); break;
       case 'back': location.hash = '#/b/' + (this.v.b || LOBBY); break;
+      case 'histBack': if (history.length > 1) history.back(); else location.hash = '#/b/' + LOBBY; break;
       case 'settings': this.openSettings(el.dataset.tab || 'network'); break;
       case 'newThread': this.newThread(); break;
       case 'newBoard': this.newBoard(); break;

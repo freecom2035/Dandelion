@@ -8,7 +8,9 @@ const read = (p) => fs.readFileSync(new URL(p, root), 'utf8');
 const dist = new URL('apps/dist/', root);
 const apps = fs.existsSync(dist) ? fs.readdirSync(dist).filter((f) => f.endsWith('.dapp')).sort().map((f) => JSON.parse(read('apps/dist/' + f))) : [];
 const sdk = read('src/app-sdk.js');
-const app = `const APP_SDK = ${JSON.stringify(sdk)};\n` + ['src/core.js', 'src/ec.js', 'src/guard.js', 'src/net.js', 'src/nostr.js', 'src/i18n.js', 'src/ui.js', 'src/apps.js', 'src/update.js', 'src/rooms.js', 'src/voice.js', 'src/appui.js', 'src/tableui.js', 'src/settings.js'].map(read).join('\n');
+/* events of the built-in fish tank are checked by the core before they are stored or relayed (§17.14) */
+const fish = apps.find((p) => p.name === 'fishtank'), fishKey = fish ? fish.name + '.' + fish.pub.slice(0, 20) : '';
+const app = `const APP_SDK = ${JSON.stringify(sdk)};\nconst FISH_APP = ${JSON.stringify(fishKey)};\n` + ['src/core.js', 'apps/_lib/fishnet.js', 'src/ec.js', 'src/guard.js', 'src/net.js', 'src/nostr.js', 'src/i18n.js', 'src/ui.js', 'src/apps.js', 'src/update.js', 'src/rooms.js', 'src/voice.js', 'src/appui.js', 'src/tableui.js', 'src/settings.js'].map(read).join('\n');
 const version = /APP: 'dandelion-html\/(\d+\.\d+\.\d+)'/.exec(read('src/core.js'))[1];
 const spec = read('src/spec.md'), loader = read('src/loader.js');
 for (const [k, v] of Object.entries({ spec, loader })) {

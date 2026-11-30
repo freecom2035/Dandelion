@@ -1,0 +1,13 @@
+{
+  "name": "fishtank",
+  "version": "1.0.0",
+  "api": 1,
+  "icon": "🐟",
+  "title": { "en": "Fish Tank", "zh-CN": "鱼缸", "zh-TW": "魚缸" },
+  "desc": {
+    "en": "Draw a fish by hand and put it in the public tank, where everyone's fish swim together. Every client checks that a drawing looks like a fish; anything else is not shown or passed on. Tap a fish to see its author's posts.",
+    "zh-CN": "手绘一条鱼放进公共鱼缸，所有人画的鱼一起游。每个客户端都会判断画的是不是鱼，不像鱼的不显示也不转发。点一条鱼可以看作者的帖子。",
+    "zh-TW": "手繪一條魚放進公共魚缸，所有人畫的魚一起游。每個客戶端都會判斷畫的是不是魚，不像魚的不顯示也不轉發。點一條魚可以看作者的貼文。"
+  },
+  "permissions": ["storage", "identity", "publish"]
+}

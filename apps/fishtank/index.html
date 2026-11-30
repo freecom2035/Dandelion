@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Fish Tank</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden}
+body{display:flex;flex-direction:column;font-family:var(--font,system-ui,-apple-system,sans-serif);background:var(--bg,#0f1115);color:var(--tx,#e8e8ea);font-size:14px;-webkit-user-select:none;user-select:none;-webkit-text-size-adjust:100%}
+.grow{flex:1;min-width:0}
+.row{display:flex;align-items:center;gap:8px}
+.muted{color:var(--tx3,#888)}.small{font-size:12.5px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:34px;padding:0 12px;border-radius:10px;border:1px solid var(--line2,#363b47);background:var(--panel2,#1d2029);color:inherit;font:inherit;cursor:pointer;white-space:nowrap;touch-action:manipulation}
+.btn.pri{background:var(--ac,#f6b93b);border-color:transparent;color:#1a1300;font-weight:600}
+.btn:disabled{opacity:.45;cursor:default}
+#top{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line,#2a2e38);min-height:50px}
+#top b{font-size:15px;white-space:nowrap}
+#cnt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tank{position:relative;flex:1;min-height:0;background:#fff;overflow:hidden;touch-action:manipulation}
+#tank canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+.dim{position:absolute;left:0;top:0;right:0;bottom:0;background:#000;opacity:0;pointer-events:none;transition:opacity 1.2s}
+#empty{position:absolute;left:0;right:0;top:42%;text-align:center;color:#9aa0a8;font-size:15px;padding:0 20px;pointer-events:none}
+#card{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);width:min(340px,calc(100% - 24px));background:var(--panel,#181b22);border:1px solid var(--line2,#363b47);border-radius:14px;padding:12px 14px;box-shadow:0 8px 28px rgba(0,0,0,.25);z-index:5}
+#card .nm{font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#card .lb{margin:4px 0 10px;color:var(--tx2,#aaa);overflow-wrap:anywhere}
+#card .row{flex-wrap:wrap}
+#sheet{position:fixed;left:0;top:0;right:0;bottom:0;background:var(--bg,#0f1115);overflow-y:auto;-webkit-overflow-scrolling:touch;z-index:10}
+#sheet .in{max-width:680px;margin:0 auto;padding:10px 12px 24px}
+#sheet h3{margin:4px 0 2px;font-size:16px}
+#pad{position:relative;margin:10px auto 8px;border:1px solid var(--line2,#363b47);border-radius:10px;overflow:hidden;background:#fff}
+#pad canvas{display:block;width:100%;height:100%;touch-action:none}
+.pal{display:flex;flex-wrap:wrap;gap:7px;margin:6px 0}
+.pal button{width:30px;height:30px;border-radius:50%;border:2px solid transparent;padding:0;cursor:pointer;touch-action:manipulation}
+.pal button.on{border-color:var(--tx,#eee);box-shadow:0 0 0 2px var(--bg,#0f1115) inset}
+.sz{display:inline-flex;gap:6px}
+.sz button{width:38px;height:34px;border-radius:9px;border:1px solid var(--line2,#363b47);background:var(--panel2,#1d2029);cursor:pointer;display:grid;place-items:center;touch-action:manipulation}
+.sz button.on{border-color:var(--ac,#f6b93b)}
+.sz i{display:block;border-radius:50%;background:var(--tx,#eee)}
+.meter{height:8px;border-radius:4px;background:var(--line,#2a2e38);overflow:hidden;margin:6px 0 4px}
+.meter i{display:block;height:100%;width:0;background:#f0883e;transition:width .3s,background .3s}
+.meter i.ok{background:#3ecf8e}
+input.lbl{width:100%;height:42px;font:inherit;font-size:16px;color:inherit;background:var(--panel2,#1d2029);border:1px solid var(--line2,#363b47);border-radius:10px;padding:0 12px;margin:8px 0 12px;-webkit-user-select:text;user-select:text}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--panel,#181b22);border:1px solid var(--line2,#363b47);padding:9px 14px;border-radius:10px;font-size:13px;z-index:20;max-width:calc(100% - 24px)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="top"><b id="ttl"></b><span id="cnt" class="muted small grow"></span><button class="btn" id="dimBtn"></button><button class="btn pri" id="drawBtn"></button></div>
+<div id="tank"><canvas id="cv"></canvas><div class="dim"></div><div id="empty" hidden></div><div id="card" hidden></div></div>
+<div id="sheet" hidden><div class="in">
+  <div class="row"><h3 class="grow" id="shT"></h3><button class="btn" id="shX"></button></div>
+  <div class="small muted" id="shHint"></div>
+  <div id="pad"><canvas id="dc"></canvas><div class="dim"></div></div>
+  <div class="pal" id="pal"></div>
+  <div class="row" style="flex-wrap:wrap"><div class="sz" id="sz"></div><span class="grow"></span><button class="btn" id="undo"></button><button class="btn" id="clr"></button></div>
+  <div class="meter"><i id="mt"></i></div>
+  <div class="small" id="mtx"></div>
+  <input class="lbl" id="lbl" maxlength="24" autocomplete="off">
+  <button class="btn pri" id="put" style="width:100%;height:44px" disabled></button>
+</div></div>
+<script>
+/*@include _lib/fishnet.js*/
+const L10N = {
+  en: { title: 'Public tank', count: '{n} fish', draw: 'Draw a fish', dimAuto: 'Auto', dimDay: 'Light', dimNight: 'Dark', sheet: 'Draw a fish', hint: 'Head to the right. Draw the outline first, then add colour. Only drawings that look like a fish get in.', undo: 'Undo', clear: 'Clear', close: 'Cancel', labelPh: 'A few words on your fish (optional, ≤ 12)', put: 'Put it in the tank', score: 'Looks like a fish: {p}%', ok: 'That is a fish! Put it in the tank.', no: 'Not quite a fish yet: give it a body, a tail and fins.', more: 'Keep drawing…', empty: 'The tank is empty. Draw the first fish!', posts: 'Their posts', mine: 'My posts', del: 'Take my fish out', delSure: 'Tap again to take it out', done: 'Your fish swims in the tank now', gone: 'Your fish was taken out', tooMany: 'Too many strokes for one fish', err: 'Error: {e}', now: 'just now', min: '{n} min ago', hr: '{n} h ago', day: '{n} d ago', anon: 'Anonymous' },
+  'zh-CN': { title: '公共鱼缸', count: '{n} 条鱼', draw: '画一条鱼', dimAuto: '自动', dimDay: '亮', dimNight: '暗', sheet: '画一条鱼', hint: '鱼头朝右。先画轮廓，再加颜色。像鱼的才能放进鱼缸。', undo: '撤销', clear: '清空', close: '取消', labelPh: '在鱼身上写几个字（可选，最多 12 字）', put: '放进鱼缸', score: '像鱼程度 {p}%', ok: '像鱼！可以放进鱼缸了', no: '还不太像鱼：画出身体、尾巴和鳍试试', more: '再多画一点…', empty: '鱼缸还空着，画第一条鱼吧', posts: 'TA 的帖子', mine: '我的帖子', del: '收回这条鱼', delSure: '再点一次确认收回', done: '你的鱼游进鱼缸了', gone: '已收回', tooMany: '一条鱼的笔画太多了', err: '出错了：{e}', now: '刚刚', min: '{n} 分钟前', hr: '{n} 小时前', day: '{n} 天前', anon: '匿名' },
+  'zh-TW': { title: '公共魚缸', count: '{n} 條魚', draw: '畫一條魚', dimAuto: '自動', dimDay: '亮', dimNight: '暗', sheet: '畫一條魚', hint: '魚頭朝右。先畫輪廓，再加顏色。像魚的才能放進魚缸。', undo: '復原', clear: '清空', close: '取消', labelPh: '在魚身上寫幾個字（可選，最多 12 字）', put: '放進魚缸', score: '像魚程度 {p}%', ok: '像魚！可以放進魚缸了', no: '還不太像魚：畫出身體、尾巴和鰭試試', more: '再多畫一點…', empty: '魚缸還空著，畫第一條魚吧', posts: 'TA 的貼文', mine: '我的貼文', del: '收回這條魚', delSure: '再點一次確認收回', done: '你的魚游進魚缸了', gone: '已收回', tooMany: '一條魚的筆畫太多了', err: '出錯了：{e}', now: '剛剛', min: '{n} 分鐘前', hr: '{n} 小時前', day: '{n} 天前', anon: '匿名' },
+};
+let lang = 'en';
+const tr = (k, v) => { let s = (L10N[lang] || L10N.en)[k] || L10N.en[k] || k; if (v) s = s.replace(/\{(\w+)\}/g, (_, x) => (v[x] ?? '')); return s; };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const PAL = ['#222222', '#8a8f98', '#e53935', '#fb8c00', '#fdd835', '#43a047', '#00acc1', '#1e88e5', '#8e24aa', '#ec407a', '#8d6e63'];
+const WID = [2, 5, 11];
+const PER_AUTHOR = 5;
+const S = { me: '', pool: [], byId: new Map(), on: [], names: {}, dim: 'auto', W: 0, H: 0, dpr: 1, hidden: false, last: 0, lastEnter: 0, filled: false };
+let tt = 0;
+function toast(m) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = m; document.body.appendChild(d); clearTimeout(tt); tt = setTimeout(() => d.remove(), 2600); }
+const ago = (t) => { const s = (Date.now() - t) / 1000; return s < 60 ? tr('now') : s < 3600 ? tr('min', { n: Math.floor(s / 60) }) : s < 86400 ? tr('hr', { n: Math.floor(s / 3600) }) : tr('day', { n: Math.floor(s / 86400) }); };
+const rand = (a, b) => a + Math.random() * (b - a);
+
+/* ---------- brightness: the tank is always white; at night (or when asked) the whole picture is dimmed ---------- */
+const night = () => S.dim === 'night' || (S.dim === 'auto' && (new Date().getHours() >= 19 || new Date().getHours() < 7));
+function applyDim() {
+  const n = night();
+  for (const el of document.querySelectorAll('.dim')) el.style.opacity = n ? '0.4' : '0';
+  $('dimBtn').textContent = (S.dim === 'auto' ? '🌗 ' : S.dim === 'night' ? '🌙 ' : '☀️ ') + tr(S.dim === 'auto' ? 'dimAuto' : S.dim === 'night' ? 'dimNight' : 'dimDay');
+}
+$('dimBtn').onclick = () => { S.dim = S.dim === 'auto' ? 'day' : S.dim === 'day' ? 'night' : 'auto'; applyDim(); dapp.storage.set('dim', S.dim).catch(() => {}); };
+
+/* ---------- fish pictures ---------- */
+function box(strokes) {
+  let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, w = 0;
+  for (const s of strokes) { w = Math.max(w, WID[s.w]); for (let i = 0; i < s.p.length; i += 2) { x0 = Math.min(x0, s.p[i]); x1 = Math.max(x1, s.p[i]); y0 = Math.min(y0, s.p[i + 1]); y1 = Math.max(y1, s.p[i + 1]); } }
+  const pad = w / 2 + 1; return { x0: x0 - pad, y0: y0 - pad, w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad };
+}
+function paint(ctx, strokes, k, ox, oy) {
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const s of strokes) {
+    ctx.strokeStyle = ctx.fillStyle = PAL[s.c] || PAL[0]; ctx.lineWidth = WID[s.w] * k;
+    if (s.p.length === 2) { ctx.beginPath(); ctx.arc((s.p[0] - ox) * k, (s.p[1] - oy) * k, (WID[s.w] * k) / 2, 0, Math.PI * 2); ctx.fill(); continue; }
+    ctx.beginPath(); ctx.moveTo((s.p[0] - ox) * k, (s.p[1] - oy) * k);
+    for (let i = 2; i < s.p.length; i += 2) ctx.lineTo((s.p[i] - ox) * k, (s.p[i + 1] - oy) * k);
+    ctx.stroke();
+  }
+}
+function bitmap(f, fw) {
+  const b = f.box, k = (fw / b.w) * S.dpr, c = document.createElement('canvas');
+  c.width = Math.max(1, Math.ceil(b.w * k)); c.height = Math.max(1, Math.ceil(b.h * k));
+  paint(c.getContext('2d'), f.strokes, k, b.x0, b.y0);
+  return c;
+}
+
+/* ---------- the tank ---------- */
+const cv = $('cv'), cx = cv.getContext('2d');
+function resize() {
+  const t = $('tank'); S.dpr = Math.min(2, window.devicePixelRatio || 1); S.W = t.clientWidth; S.H = t.clientHeight;
+  cv.width = Math.round(S.W * S.dpr); cv.height = Math.round(S.H * S.dpr);
+  for (const e of S.on) { e.x = Math.min(Math.max(e.x, -e.fw), S.W + e.fw); e.y = Math.min(Math.max(e.y, yMin(e)), yMax(e)); }
+  if (!$('sheet').hidden) sizePad();
+}
+const maxOn = () => Math.max(4, Math.min(24, Math.floor((S.W * S.H) / 26000)));
+const yMin = (e) => Math.min(e.fh / 2 + 18, S.H / 2), yMax = (e) => Math.max(S.H - e.fh / 2 - 4, S.H / 2);
+const usable = () => S.pool.filter((f) => f.ok !== false);
+const rotating = () => usable().length > maxOn();
+function judged(f) { if (f.ok === undefined) f.ok = FishNet.judge(f.strokes).ok; return f.ok; }
+function nextFish() {
+  const onIds = new Set(S.on.map((e) => e.f.id));
+  for (let tries = 0; tries < 50; tries++) {
+    let best = null;
+    for (const f of S.pool) if (f.ok !== false && !onIds.has(f.id) && (!best || f.shown < best.shown || (f.shown === best.shown && f.t > best.t))) best = f;
+    if (!best || judged(best)) return best;
+  }
+  return null;
+}
+function spawn(f, inside) {
+  const base = Math.max(60, Math.min(140, Math.min(S.W, S.H) * 0.24)), a = f.box.h / f.box.w;
+  let fw = base * rand(0.8, 1.2), fh = fw * a; if (fh > base * 1.1) { fh = base * 1.1; fw = fh / a; }
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  const e = { f, fw, fh, dir, flip: dir, v: rand(22, 50), ph: rand(0, 6), ty: 0, tyT: 0, leaving: false, entering: !inside, bmp: bitmap(f, fw) };
+  e.x = inside ? rand(fw / 2 + 6, Math.max(fw / 2 + 6, S.W - fw / 2 - 6)) : dir > 0 ? -fw / 2 : S.W + fw / 2;
+  e.y = e.ty = rand(yMin(e), yMax(e));
+  e.stay = rotating() ? rand(40, 85) : Infinity;
+  f.shown = Date.now(); S.on.push(e); S.on.sort((p, q) => p.fw - q.fw);
+  return e;
+}
+function step(dt) {
+  const W = S.W, rot = rotating();
+  for (const e of S.on) {
+    e.ph += dt * (2 + e.v / 30);
+    if (!e.leaving) {
+      if (e.entering) { if (e.x > e.fw / 2 + 6 && e.x < W - e.fw / 2 - 6) e.entering = false; }
+      else {
+        if (e.x > W - e.fw / 2 - 6 && e.dir > 0) e.dir = -1; else if (e.x < e.fw / 2 + 6 && e.dir < 0) e.dir = 1;
+        else if (Math.random() < dt * 0.03) e.dir = -e.dir;
+      }
+      if (rot && e.stay === Infinity) e.stay = rand(20, 80);
+      if ((e.stay -= dt) <= 0) { e.leaving = true; e.dir = e.x < W / 2 ? -1 : 1; }
+    }
+    const d = e.dir - e.flip; e.flip += Math.sign(d) * Math.min(Math.abs(d), dt * 3);
+    e.x += e.flip * e.v * dt;
+    if ((e.tyT -= dt) <= 0) { e.ty = rand(yMin(e), yMax(e)); e.tyT = rand(4, 12); }
+    e.y += (e.ty - e.y) * Math.min(1, dt * 0.35);
+  }
+  S.on = S.on.filter((e) => !(e.leaving && (e.x < -e.fw || e.x > W + e.fw)));
+  const now = Date.now(), active = S.on.filter((e) => !e.leaving).length;
+  if (!S.filled && S.pool.length) { while (S.on.length < maxOn()) { const f = nextFish(); if (!f) break; spawn(f, true); } S.filled = true; }
+  else if (active < maxOn() && now - S.lastEnter > 1500) { const f = nextFish(); if (f) { spawn(f, false); S.lastEnter = now; } }
+}
+function draw() {
+  cx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0); cx.clearRect(0, 0, S.W, S.H);
+  cx.font = '12px system-ui,-apple-system,sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'bottom';
+  for (const e of S.on) {
+    const bob = Math.sin(e.ph) * 2.5, sq = 1 + Math.sin(e.ph * 2) * 0.025, sx = Math.abs(e.flip) < 0.02 ? 0.02 : e.flip;
+    cx.save(); cx.translate(e.x, e.y + bob); cx.scale(sx * sq, 1); cx.drawImage(e.bmp, -e.fw / 2, -e.fh / 2, e.fw, e.fh); cx.restore();
+    if (e.f.l) { cx.fillStyle = 'rgba(96,102,114,0.55)'; cx.fillText(e.f.l, e.x, e.y + bob - e.fh / 2 - 4); }
+  }
+}
+function frame(ts) {
+  if (S.hidden) { S.raf = 0; return; }
+  const dt = Math.min(0.05, S.last ? (ts - S.last) / 1000 : 0); S.last = ts;
+  step(dt); draw();
+  S.raf = requestAnimationFrame(frame);
+}
+function wake() { if (!S.raf && !S.hidden) { S.last = 0; S.raf = requestAnimationFrame(frame); } }
+function setHidden(h) { S.hidden = h; if (!h) wake(); }
+document.addEventListener('visibilitychange', () => setHidden(document.hidden));
+addEventListener('resize', resize);
+
+function counts() {
+  const n = usable().length;
+  $('ttl').textContent = '🐟 ' + tr('title'); $('cnt').textContent = n ? tr('count', { n }) : '';
+  $('empty').hidden = !!S.pool.length; $('empty').textContent = tr('empty');
+}
+
+/* ---------- data: fish events, newest first; at most PER_AUTHOR per author; `del` takes one out ---------- */
+async function load() {
+  let fs = [], ds = [];
+  try { [fs, ds] = await Promise.all([dapp.events.query({ type: 'fish', limit: 1000 }), dapp.events.query({ type: 'del', limit: 1000 })]); } catch (e) { toast(tr('err', { e: e.message })); return; }
+  const del = new Set(ds.filter((d) => d.d && typeof d.d.id === 'string').map((d) => d.a + ':' + d.d.id)), per = {}, pool = [];
+  for (const ev of fs) {
+    if (del.has(ev.a + ':' + ev.id)) continue;
+    if ((per[ev.a] = (per[ev.a] || 0) + 1) > PER_AUTHOR) continue;
+    let f = S.byId.get(ev.id);
+    if (!f) { const st = FishNet.decode(ev.d); if (!st) continue; f = { id: ev.id, a: ev.a, t: ev.t, l: typeof ev.d.l === 'string' ? ev.d.l : '', strokes: st, box: box(st), shown: 0 }; S.byId.set(ev.id, f); }
+    pool.push(f);
+  }
+  const keep = new Set(pool.map((f) => f.id));
+  S.pool = pool; S.on = S.on.filter((e) => keep.has(e.f.id));
+  counts(); wake();
+}
+let lt = 0; dapp.on('events', () => { clearTimeout(lt); lt = setTimeout(load, 1500); });
+dapp.on('visibility', (d) => setHidden(!!(d && d.hidden)));
+
+/* ---------- tap a fish ---------- */
+let down = null;
+cv.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+cv.addEventListener('pointerup', (e) => {
+  if (!down || Math.abs(e.clientX - down.x) > 12 || Math.abs(e.clientY - down.y) > 12 || Date.now() - down.t > 600) return;
+  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  for (let i = S.on.length - 1; i >= 0; i--) { const f = S.on[i]; if (Math.abs(x - f.x) <= f.fw / 2 + 6 && Math.abs(y - f.y) <= f.fh / 2 + 16) { showCard(f.f); return; } }
+  $('card').hidden = true;
+});
+async function showCard(f) {
+  const c = $('card'), mine = f.a === S.me;
+  if (!S.names[f.a]) { try { const r = await dapp.users.info([f.a]); S.names[f.a] = (r[f.a] && r[f.a].name) || tr('anon'); } catch { S.names[f.a] = tr('anon'); } }
+  c.innerHTML = `<div class="row"><div class="nm grow">${esc(S.names[f.a])} <span class="muted small">#${f.a.slice(0, 6)} · ${esc(ago(f.t))}</span></div><button class="btn" data-x style="height:28px;padding:0 9px">✕</button></div>`
+    + (f.l ? `<div class="lb">${esc(f.l)}</div>` : '<div style="height:10px"></div>')
+    + `<div class="row"><button class="btn pri" data-posts>${tr(mine ? 'mine' : 'posts')}</button>${mine ? `<button class="btn" data-del>${tr('del')}</button>` : ''}</div>`;
+  c.hidden = false;
+  c.querySelector('[data-x]').onclick = () => { c.hidden = true; };
+  c.querySelector('[data-posts]').onclick = () => dapp.ui.openUser(f.a).catch((e) => toast(tr('err', { e: e.message })));
+  const d = c.querySelector('[data-del]');
+  if (d) d.onclick = async () => {
+    if (!d.dataset.sure) { d.dataset.sure = '1'; d.textContent = tr('delSure'); return; }
+    try { await dapp.events.publish('del', { id: f.id }); S.pool = S.pool.filter((x) => x !== f); for (const e of S.on) if (e.f === f) { e.leaving = true; e.dir = e.x < S.W / 2 ? -1 : 1; } c.hidden = true; counts(); toast(tr('gone')); } catch (e) { toast(tr('err', { e: e.message })); }
+  };
+}
+
+/* ---------- drawing ---------- */
+const D = { strokes: [], cur: null, c: 0, w: 1, k: 1 };
+const dc = $('dc'), dx = dc.getContext('2d');
+function sizePad() {
+  const inW = Math.min(656, document.querySelector('#sheet .in').clientWidth - 24), avH = Math.max(200, window.innerHeight - 330);
+  const w = Math.floor(Math.min(inW, (avH * FishNet.W) / FishNet.H)), h = Math.round((w * FishNet.H) / FishNet.W);
+  const p = $('pad'); p.style.width = w + 'px'; p.style.height = h + 'px';
+  const r = Math.min(2, window.devicePixelRatio || 1); dc.width = Math.round(w * r); dc.height = Math.round(h * r); D.k = (w * r) / FishNet.W;
+  redraw();
+}
+function redraw() {
+  dx.setTransform(1, 0, 0, 1, 0, 0); dx.fillStyle = '#fff'; dx.fillRect(0, 0, dc.width, dc.height);
+  paint(dx, D.strokes, D.k, 0, 0); if (D.cur && D.cur.p.length) paint(dx, [{ c: D.cur.c, w: D.cur.w, p: D.cur.p.map(Math.round) }], D.k, 0, 0);
+}
+const total = () => D.strokes.reduce((n, s) => n + s.p.length / 2, 0);
+function pt(e) {
+  const r = dc.getBoundingClientRect();
+  return [Math.max(0, Math.min(FishNet.W - 1, ((e.clientX - r.left) * FishNet.W) / r.width)), Math.max(0, Math.min(FishNet.H - 1, ((e.clientY - r.top) * FishNet.H) / r.height))];
+}
+function startStroke(e) { D.cur = { c: D.c, w: D.w, p: pt(e) }; redraw(); }
+function moveStroke(e) {
+  if (!D.cur) return;
+  const [x, y] = pt(e), p = D.cur.p, lx = p[p.length - 2], ly = p[p.length - 1];
+  if ((x - lx) ** 2 + (y - ly) ** 2 < 1.2) return;
+  p.push(x, y);
+  dx.strokeStyle = PAL[D.c]; dx.lineWidth = WID[D.w] * D.k; dx.lineCap = 'round'; dx.beginPath(); dx.moveTo(lx * D.k, ly * D.k); dx.lineTo(x * D.k, y * D.k); dx.stroke();
+}
+/* Ramer–Douglas–Peucker, then whole pixels */
+function simplify(p, eps) {
+  const n = p.length / 2; if (n < 3) return p.slice();
+  const keep = new Uint8Array(n); keep[0] = keep[n - 1] = 1; const st = [[0, n - 1]];
+  while (st.length) {
+    const [a, b] = st.pop(); let md = 0, mi = -1;
+    const ax = p[2 * a], ay = p[2 * a + 1], bx = p[2 * b], by = p[2 * b + 1], L = Math.hypot(bx - ax, by - ay) || 1;
+    for (let i = a + 1; i < b; i++) { const d = Math.abs((bx - ax) * (ay - p[2 * i + 1]) - (ax - p[2 * i]) * (by - ay)) / L; if (d > md) { md = d; mi = i; } }
+    if (md > eps) { keep[mi] = 1; st.push([a, mi], [mi, b]); }
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) if (keep[i]) { const x = Math.round(p[2 * i]), y = Math.round(p[2 * i + 1]); if (out.length && out[out.length - 2] === x && out[out.length - 1] === y) continue; out.push(x, y); }
+  return out;
+}
+function endStroke() {
+  if (!D.cur) return;
+  const p = simplify(D.cur.p, 0.7); D.cur = null;
+  if (total() + p.length / 2 > FishNet.MAX_PTS || D.strokes.length >= 200) { toast(tr('tooMany')); redraw(); return; }
+  D.strokes.push({ c: D.c, w: D.w, p }); redraw(); rescore();
+}
+if (window.PointerEvent) {
+  dc.addEventListener('pointerdown', (e) => { e.preventDefault(); try { dc.setPointerCapture(e.pointerId); } catch { /* old browsers */ } startStroke(e); });
+  dc.addEventListener('pointermove', (e) => { if (!D.cur) return; const es = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const x of es.length ? es : [e]) moveStroke(x); });
+  for (const ev of ['pointerup', 'pointercancel']) dc.addEventListener(ev, endStroke);
+} else {
+  dc.addEventListener('touchstart', (e) => { e.preventDefault(); startStroke(e.touches[0]); }, { passive: false });
+  dc.addEventListener('touchmove', (e) => { e.preventDefault(); moveStroke(e.touches[0]); }, { passive: false });
+  dc.addEventListener('touchend', (e) => { e.preventDefault(); endStroke(); }, { passive: false });
+  dc.addEventListener('mousedown', startStroke); addEventListener('mousemove', moveStroke); addEventListener('mouseup', endStroke);
+}
+function rescore() {
+  const j = D.strokes.length ? FishNet.judge(D.strokes) : { z: -1e9, ok: false }, p = FishNet.pct(j.z);
+  $('mt').style.width = p + '%'; $('mt').className = j.ok ? 'ok' : '';
+  $('mtx').textContent = !D.strokes.length ? tr('hint') : j.z <= -1e8 ? tr('more') : tr('score', { p }) + ' · ' + tr(j.ok ? 'ok' : 'no');
+  $('put').disabled = !j.ok;
+}
+function tools() {
+  $('pal').innerHTML = PAL.map((c, i) => `<button data-c="${i}" class="${i === D.c ? 'on' : ''}" style="background:${c}" aria-label="${c}"></button>`).join('');
+  $('sz').innerHTML = WID.map((w, i) => `<button data-w="${i}" class="${i === D.w ? 'on' : ''}"><i style="width:${4 + w * 1.6}px;height:${4 + w * 1.6}px"></i></button>`).join('');
+}
+$('pal').onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) { D.c = +b.dataset.c; tools(); } };
+$('sz').onclick = (e) => { const b = e.target.closest('[data-w]'); if (b) { D.w = +b.dataset.w; tools(); } };
+$('undo').onclick = () => { D.strokes.pop(); redraw(); rescore(); };
+$('clr').onclick = () => { D.strokes = []; redraw(); rescore(); };
+function openSheet() { $('sheet').hidden = false; $('card').hidden = true; tools(); sizePad(); rescore(); applyDim(); }
+$('drawBtn').onclick = openSheet;
+$('shX').onclick = () => { $('sheet').hidden = true; };
+$('put').onclick = async () => {
+  const label = [...$('lbl').value.trim()].slice(0, FishNet.LABEL).join(''), d = FishNet.encode(D.strokes, label);
+  if (!FishNet.check(d)) { rescore(); return; }
+  $('put').disabled = true;
+  try {
+    const id = await dapp.events.publish('fish', d), st = FishNet.decode(d);
+    const f = { id, a: S.me, t: Date.now(), l: label, strokes: st, box: box(st), shown: 0, ok: true };
+    S.byId.set(id, f); S.pool.unshift(f);
+    const act = S.on.filter((e) => !e.leaving);
+    if (act.length >= maxOn()) { const o = act.reduce((p, q) => (q.stay < p.stay ? q : p)); o.leaving = true; o.dir = o.x < S.W / 2 ? -1 : 1; }
+    spawn(f, false); S.lastEnter = Date.now(); S.filled = true;
+    D.strokes = []; $('lbl').value = ''; $('sheet').hidden = true; counts(); toast(tr('done'));
+  } catch (e) { toast(tr('err', { e: e.message })); $('put').disabled = false; }
+};
+
+dapp.ready().then(async (info) => {
+  lang = L10N[info.locale] ? info.locale : /^zh/.test(info.locale || '') ? (/TW|HK|Hant/.test(info.locale) ? 'zh-TW' : 'zh-CN') : 'en';
+  $('drawBtn').textContent = '＋ ' + tr('draw'); $('shT').textContent = tr('sheet'); $('shHint').textContent = tr('hint'); $('shX').textContent = tr('close');
+  $('undo').textContent = '↶ ' + tr('undo'); $('clr').textContent = tr('clear'); $('lbl').placeholder = tr('labelPh'); $('put').textContent = tr('put');
+  dapp.ui.title(tr('title')).catch(() => {});
+  try { S.me = (await dapp.identity.me()).pk; } catch { /* without identity, own fish cannot be taken out */ }
+  const dm = await dapp.storage.get('dim').catch(() => null); if (['auto', 'day', 'night'].includes(dm)) S.dim = dm;
+  applyDim(); setInterval(applyDim, 60000);
+  resize(); counts(); await load(); wake();
+});
+</script>
+</body>
+</html>

@@ -6,7 +6,7 @@
 const REPO_URL = 'https://github.com/freecom2035/Dandelion';
 const C = {
   DP: 1,
-  APP: 'dandelion-html/2.2.5',
+  APP: 'dandelion-html/2.3.0',
   CAPS: ['ev1', 'sum2', 'blob1', 'pex1', 'rdv1', 'app1', 'wire1'],
   TOPIC: 'dandelion-bbs-v1',
   SUB_DURS: [400000, 100000, 65535],
@@ -524,6 +524,7 @@ const Store = {
       const err = await checkEvent(ev);
       if (err) { Net.penalty(src, err); continue; }
       if (this.ev.has(ev.id)) continue;
+      if (!appEvOk(ev)) { Guard.reject(ev, 'content'); continue; }
       const why = Guard.admit(ev, !!opt.sol);
       if (why) { Guard.reject(ev, why); continue; }
       const rec = this.index(ev);
@@ -634,6 +635,13 @@ function modState(b) {
     }
   }
   m = { bans, pins, vouch, mode }; Store.modCache.set(b, m); return m;
+}
+/* the built-in fish tank only carries drawings that look like a fish, and take-backs (§17.14) */
+function appEvOk(ev) {
+  const fk = typeof FISH_APP === 'string' ? FISH_APP : '';
+  if (!fk || ev.k !== 'app' || !ev.c || ev.c.app !== fk) return true;
+  if (ev.c.type === 'fish') return typeof FishNet !== 'undefined' && FishNet.check(ev.c.d);
+  return ev.c.type === 'del' && !!ev.c.d && typeof ev.c.d.id === 'string' && HEX64.test(ev.c.d.id);
 }
 function isDeleted(rec) {
   const ds = Store.dels.get(rec.id); if (!ds) return false;
