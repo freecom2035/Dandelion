@@ -290,15 +290,24 @@ Every message is `{"dp": 1, "t": "<type>", ...}`. `dp` is the wire major
 version. Receivers MUST answer an unknown `t` with `{dp:1,t:"err",e:"unknown"}`
 and an unsupported `dp` with `{dp:1,t:"err",e:"dp"}`. Unknown fields MUST be ignored.
 
+**Message size.** A browser NKN client on an https page talks to its node over
+WebRTC, where one message is at most 64 KiB including NKN's own framing; larger
+messages are dropped. Every message SHOULD therefore stay ≤ 56 KiB of UTF-8
+JSON: batches of events are split, `ids` and `get` replies stop early, and
+blobs move in chunks of ≤ 40 KiB (`bdat` carries base64). Peers that keep to
+this advertise the cap `wire1`. Requesters ask in small batches (reference:
+≤ 20 ids per `get`, ≤ 6 from peers without `wire1`, halved after a timeout;
+~700 expected ids per `ids`) so that older peers' replies fit too.
+
 | request | reply | notes |
 |---|---|---|
-| `hello {app, caps[], peers[], cnt, core?}` | `hello {...}` | handshake + peer exchange. `caps` e.g. `ev1 sum2 blob1 pex1 rdv1 app1 nos1`. `core = {v, h, s}`: the platform core the sender runs (§19) |
+| `hello {app, caps[], peers[], cnt, core?}` | `hello {...}` | handshake + peer exchange. `caps` e.g. `ev1 sum2 blob1 pex1 rdv1 app1 wire1 nos1`. `core = {v, h, s}`: the platform core the sender runs (§19) |
 | `push {evs[] ≤300}` | `ok {n}` | new events. MAY be sent with `noReply` and holding |
 | `sum {bs[] ≤300, all?}` | `sum {v:2, d: {scope: [count, xor, hz]}}` | digest per **scope** (§9) the responder holds, for the scopes in `bs`; with `all: true` also for its other scopes (≤ 300 total) |
 | `dsum {b, from}` | `dsum {d: {day: [count, xor]}}` | per-day digests of scope `b` for days ≥ `from` |
-| `ids {q: [[scope, day, prefix]] ≤40}` | `ids {d: {"scope\|day\|prefix": [id...]}}` | ids of that day whose hex starts with `prefix` (0–2 hex chars). ≤ 5000 ids per reply; omitted keys = not answered |
-| `get {ids[] ≤200}` | `evs {evs[]}` | reply SHOULD be ≤ 512 KiB; truncated replies are fine |
-| `bget {h, o, l ≤131072}` | `bdat {h, o, s, d:b64}` or `bno {h, alt?, f?}` | `s` = total blob size |
+| `ids {q: [[scope, day, prefix]] ≤40}` | `ids {d: {"scope\|day\|prefix": [id...]}}` | ids of that day whose hex starts with `prefix` (0–2 hex chars). ≤ 800 ids per reply, answering a prefix of `q`; omitted keys = not answered, ask again |
+| `get {ids[] ≤200}` | `evs {evs[]}` | in the order asked, stopping at ~55 KiB; ask again for ids after the last one returned |
+| `bget {h, o, l ≤131072}` (reference asks ≤ 40960) | `bdat {h, o, s, d:b64}` or `bno {h, alt?, f?}` | `s` = total blob size |
 | `peers {}` | `peers {peers[]}` | |
 | `ann {peers[], evs[]?}` | none | announcement, mainly for mailboxes (§10.3) |
 | `beacon {...}`, `room {...}` | see §17.7 | app rooms; only sent to peers advertising `app1` |
@@ -329,7 +338,7 @@ scope it may have a horizon `hz` (§16.1).
 3. **Anti-entropy** (periodic, and right after a handshake), hierarchical:
    `sum` for the scopes both sides care about → for each scope whose
    `[count, xor]` differs, starting from `max(hz_mine, hz_theirs)`: `dsum` → for
-   each differing day, `ids`. Days with more than 2000 ids are split by 1 or 2
+   each differing day, `ids`. Days with more than 600 ids are split by 1 or 2
    hex prefix characters. Then `get` what you miss and admit, and `push` what
    they miss. A scope that still differs after a full pass (for example the peer
    holds events you refused) SHOULD be skipped until either digest changes.
@@ -367,7 +376,7 @@ file can use all of them and is therefore the most robust way to run.
   `msgHoldingSeconds` (reference: 7 days) to a mailbox.
 - **Visit**: connect briefly as the mailbox (MultiClient, same seed), collect
   held messages for ~10 s, disconnect, then **re-deposit** a merged digest
-  (recent peers + up to ~40 recent events ≤ 200 KiB) so the next visitor finds
+  (recent peers + up to ~40 recent events ≤ 52 KiB) so the next visitor finds
   it. Mailbox contents are untrusted hints: peers are verified by `hello`,
   events by §3.1.
 

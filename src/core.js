@@ -6,8 +6,8 @@
 const REPO_URL = 'https://github.com/freecom2035/Dandelion';
 const C = {
   DP: 1,
-  APP: 'dandelion-html/2.2.4',
-  CAPS: ['ev1', 'sum2', 'blob1', 'pex1', 'rdv1', 'app1'],
+  APP: 'dandelion-html/2.2.5',
+  CAPS: ['ev1', 'sum2', 'blob1', 'pex1', 'rdv1', 'app1', 'wire1'],
   TOPIC: 'dandelion-bbs-v1',
   SUB_DURS: [400000, 100000, 65535],
   RDV_N: 8,
@@ -17,7 +17,10 @@ const C = {
   FUTURE_TOL: 3600e3,
   POW: { board: 18, post: 16, reply: 15, react: 12, profile: 14, del: 11, mod: 11, x: 16 },
   POW_DEFAULT: 15,
-  CHUNK: 98304,
+  /* over WebRTC (the NKN client on https pages) a message is at most 64 KiB, so every message is kept under
+     WIRE bytes and a blob chunk (base64 in JSON) under it */
+  WIRE: 57344,
+  CHUNK: 40960,
   PAR: 4,
   MAX_FILE: 5 * 1024 * 1024,
   MAX_POST: 10 * 1024 * 1024,
@@ -38,7 +41,7 @@ const C = {
   DEMOTE_MS: 30 * 60000,
   KEEP_DAYS: 3,
   MAX_SCOPES: 300,
-  BUCKET_SPLIT: 2000,
+  BUCKET_SPLIT: 600,
 };
 const DEF_SETTINGS = { lang: 'auto', theme: 'auto', topicSub: true, rdv: true, replicate: true, cacheMB: 512, storeMB: 0, nostr: true, nostrRelays: '', updAuto: true, updGithub: true };
 const storeBudget = () => (App.settings.storeMB || ((navigator.deviceMemory || 8) <= 4 ? 12 : 24)) * 1048576;
@@ -364,7 +367,7 @@ const Store = {
   },
   index(ev, row) {
     if (this.ev.has(ev.id)) return null;
-    const rec = { ev, id: ev.id, a: ev.a, t: ev.t, b: ev.b, k: ev.k, p: ev.p, c: ev.c, priv: false, sz: JSON.stringify(ev).length };
+    const rec = { ev, id: ev.id, a: ev.a, t: ev.t, b: ev.b, k: ev.k, p: ev.p, c: ev.c, priv: false, sz: utf8(JSON.stringify(ev)).length };
     this.ev.set(ev.id, rec); this.ver++; this.bytes += rec.sz;
     if (row && row.pend) this.pend.add(ev.id);
     const d = day(ev.t); let m = this.sd.get(ev.b); if (!m) this.sd.set(ev.b, (m = new Map()));
@@ -486,8 +489,8 @@ const Store = {
       const [b, dd, pre] = it;
       if (typeof b !== 'string' || !Number.isSafeInteger(dd) || typeof pre !== 'string' || !/^[0-9a-f]{0,2}$/.test(pre)) continue;
       const m = this.sd.get(b), s = m && m.get(dd), ids = s ? [...s.ids].filter((id) => id.startsWith(pre)) : [];
-      if (total + ids.length > 5000) break;
-      d[b + '|' + dd + '|' + pre] = ids; total += ids.length;
+      if (total + ids.length > 800 && total) break;
+      d[b + '|' + dd + '|' + pre] = ids.slice(0, 800); total += ids.length;
     }
     return d;
   },
@@ -496,7 +499,7 @@ const Store = {
     if (!Array.isArray(ids)) return out;
     for (const id of ids.slice(0, 200)) {
       const r = typeof id === 'string' && this.ev.get(id); if (!r) continue;
-      if (sz + r.sz > 480000 && out.length) break;
+      if (sz + r.sz > C.WIRE - 1024 && out.length) break;
       out.push(r.ev); sz += r.sz;
     }
     return out;

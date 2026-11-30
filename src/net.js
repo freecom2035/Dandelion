@@ -264,7 +264,7 @@ const Net = {
       if (!o || typeof o !== 'object' || typeof o.t !== 'string') throw new Error('bad reply');
       return o;
     };
-    if (!ns) return this.c.send(addr, s, { responseTimeout: timeout }).then(parse);
+    if (!ns) return this.nsend(addr, s, { responseTimeout: timeout }).then(parse);
     if (!nk) return Nos.req(addr, s, timeout).then(parse);
     return new Promise((res, rej) => {
       let done = false, legs = 1, fails = 0, t2 = 0, err = null;
@@ -272,7 +272,19 @@ const Net = {
       const fail = (e) => { if (done) return; err = err || e; if (++fails >= legs) { if (t2) { clearTimeout(t2); t2 = 0; nos(); } else { done = true; rej(err); } } };
       const nos = () => { t2 = 0; legs++; Nos.req(addr, s, timeout).then((r) => (/^\{"dp":\d+,"t":"err","e":"big"\}$/.test(r) ? fail(new Error('big')) : ok(r)), fail); };
       t2 = setTimeout(nos, Math.min(2500, timeout / 3));
-      this.c.send(addr, s, { responseTimeout: timeout }).then(ok, fail);
+      this.nsend(addr, s, { responseTimeout: timeout }).then(ok, fail);
+    });
+  },
+  /* the SDK can keep reporting sub-clients as ready after their WebRTC channels closed; every send then fails
+     at once with InvalidStateError, so a few of those in a row reconnect */
+  nsend(addr, s, o) {
+    const c = this.c;
+    return c.send(addr, s, o).then((r) => { this.dead = 0; return r; }, (e) => {
+      if (/InvalidStateError/.test(String(e && e.message)) && c === this.c) {
+        const now = Date.now(); if (!this.dead || now - this.deadAt > 20000) { this.dead = 0; this.deadAt = now; }
+        if (++this.dead >= 3) { this.dead = 0; log('NKN channels closed, reconnecting'); this.reset(); }
+      }
+      throw e;
     });
   },
   /* room traffic to peers on both transports goes both ways (deduplicated by `mx`) for latency and redundancy */
@@ -281,7 +293,7 @@ const Net = {
     if (!nk && !ns) return;
     const dup = nk && ns && m.t === 'room' && m.op !== 'vo';
     const s = JSON.stringify(Object.assign({ dp: C.DP }, m, dup ? { mx: hex(rnd(6)) } : null));
-    if (nk) this.c.send(addr, s, { noReply: true, msgHoldingSeconds: hold }).catch(() => {});
+    if (nk) this.nsend(addr, s, { noReply: true, msgHoldingSeconds: hold }).catch(() => {});
     if (ns && (!nk || dup)) Nos.send(addr, s);
   },
   rateOk(src) {
@@ -329,7 +341,7 @@ const Net = {
           return Gov.take('serve', Gov.serveRate(), sz) ? J({ t: 'evs', evs }) : busy();
         }
         case 'bget':
-          if (!Gov.take('bget:' + src, 40) || !Gov.take('bget', Gov.hidden() ? 90 : 240) || !Gov.take('serve', Gov.serveRate(), Number.isSafeInteger(m.l) ? m.l : 0)) return busy();
+          if (!Gov.take('bget:' + src, 96) || !Gov.take('bget', Gov.hidden() ? 216 : 576) || !Gov.take('serve', Gov.serveRate(), Number.isSafeInteger(m.l) ? m.l : 0)) return busy();
           return J(await Blobs.serve(m, src));
         case 'peers': return J({ t: 'peers', peers: this.sample(20) });
         case 'ann': this.onAnn(m, src); return false;
@@ -357,9 +369,20 @@ const Net = {
     if (this.fwd.length && !this.fwdT) this.fwdT = setTimeout(() => { this.fwdT = 0; this.flushFwd(this.fwd, C.FWD); }, 800);
     if (this.slowQ.length && !this.slowT) this.slowT = setTimeout(() => { this.slowT = 0; this.flushFwd(this.slowQ, C.FWD_WEAK); }, 20000);
   },
+  /* split events into batches that fit one message (C.WIRE) */
+  packs(evs) {
+    const out = []; let cur = [], sz = 0;
+    for (const ev of evs) {
+      const r = Store.ev.get(ev.id), n = r ? r.sz : utf8(JSON.stringify(ev)).length;
+      if (cur.length && (sz + n > C.WIRE - 1024 || cur.length >= 300)) { out.push(cur); cur = []; sz = 0; }
+      cur.push(ev); sz += n;
+    }
+    if (cur.length) out.push(cur);
+    return out;
+  },
   flushFwd(q, n) {
     const items = q.splice(0, 200); if (!items.length || this.relay) return;
-    for (const a of this.pick(n)) { const evs = items.filter((x) => x.ex !== a).map((x) => x.ev); if (evs.length) this.sendNo(a, { t: 'push', evs }); }
+    for (const a of this.pick(n)) for (const evs of this.packs(items.filter((x) => x.ex !== a).map((x) => x.ev))) this.sendNo(a, { t: 'push', evs });
     if (q.length) this.queueForward([], null);
   },
   /* fetch missing parents (one level) so replies don't stay orphaned */
@@ -372,31 +395,44 @@ const Net = {
     let n = 0;
     for (const a of from || this.pick(3)) {
       try {
-        const g = await this.req(a, { t: 'get', ids: ids.slice(0, 100) }, 30000);
-        if (g.t === 'evs') n += (await Store.ingest(g.evs, a, { sol: true, fill: true })).length;
+        n += await this.getMany(a, ids.slice(0, 100), { sol: true, fill: true });
       } catch { /* next peer */ }
       ids = ids.filter((id) => !Store.ev.has(id)); if (!ids.length) break;
     }
     return n;
   },
+  /* ask for events in small batches; a peer with `wire1` stops its answer at C.WIRE bytes, so ask again for the
+     rest. Older peers answer up to 480 KB, which WebRTC drops: ask them for few, and fewer after a timeout. */
+  async getMany(addr, ids, opt) {
+    const p = this.peers.get(addr); let n = 0, per = p && p.caps && p.caps.includes('wire1') ? 20 : 6, lost = 0;
+    for (let rest = ids; rest.length; ) {
+      const ask = rest.slice(0, per);
+      if (opt.wait) await Gov.wait('sync', Gov.ingRate() / 2, ask.length);
+      let g;
+      try { g = await this.req(addr, { t: 'get', ids: ask }, 30000); } catch (e) { if (per === 1 || ++lost > 3) throw e; per = Math.max(1, per >> 1); continue; }
+      if (g.t === 'err' && g.e === 'busy') throw new Error('busy');
+      if (g.t !== 'evs' || !Array.isArray(g.evs)) break;
+      n += (await Store.ingest(g.evs, addr, opt)).length;
+      const last = g.evs.length ? ask.indexOf(g.evs[g.evs.length - 1] && g.evs[g.evs.length - 1].id) : -1;
+      rest = rest.slice(last >= 0 ? last + 1 : ask.length);
+    }
+    return n;
+  },
   async pushTo(addr, evs) {
-    let batch = [], sz = 0, ok = true;
-    const flush = async () => { if (!batch.length) return; try { const r = await this.req(addr, { t: 'push', evs: batch }, 30000); if (r.t !== 'ok') ok = false; } catch { ok = false; } batch = []; sz = 0; };
-    for (const ev of evs) { const n = JSON.stringify(ev).length; if (sz + n > 400000 || batch.length >= 300) await flush(); if (!ok) break; batch.push(ev); sz += n; }
-    if (ok) await flush();
-    return ok;
+    for (const batch of this.packs(evs)) { try { const r = await this.req(addr, { t: 'push', evs: batch }, 30000); if (r.t !== 'ok') return false; } catch { return false; } }
+    return true;
   },
   /* own new events: bounded fan-out to live peers, store-and-forward to a few recently seen offline
      peers, and one rendezvous mailbox */
   async broadcast(evs) {
     if (!this.up()) return;
-    const targets = this.pick(C.FANOUT), acked = [];
-    await Promise.all(targets.map(async (a) => { try { const r = await this.req(a, { t: 'push', evs }, 20000); if (r.t === 'ok') acked.push(a); } catch { /* offline */ } }));
+    const targets = this.pick(C.FANOUT), acked = [], packs = this.packs(evs);
+    await Promise.all(targets.map(async (a) => { try { for (const p of packs) { const r = await this.req(a, { t: 'push', evs: p }, 20000); if (r.t !== 'ok') return; } acked.push(a); } catch { /* offline */ } }));
     if (acked.length) Store.clearPend(evs.map((e) => e.id));
     const now = Date.now(), actSet = new Set(this.active().map((p) => p.addr));
     const off = [...this.peers.values()].filter((p) => !actSet.has(p.addr) && p.seen > now - 30 * 864e5).sort((a, b) => b.seen - a.seen).slice(0, 6);
-    for (const p of off) this.sendNo(p.addr, { t: 'push', evs }, C.HOLD_PUSH);
-    if (App.settings.rdv) this.sendNo(this.rdvAddr(randInt(C.RDV_N)), { t: 'ann', peers: [this.addr, ...this.sample(8)], evs }, C.HOLD_RDV);
+    for (const p of off) for (const evs of packs) this.sendNo(p.addr, { t: 'push', evs }, C.HOLD_PUSH);
+    if (App.settings.rdv) this.sendNo(this.rdvAddr(randInt(C.RDV_N)), { t: 'ann', peers: [this.addr, ...this.sample(8)], evs: packs[0] }, C.HOLD_RDV);
   },
   async flushPending(addrs) {
     if (!Store.pend.size || !this.up()) return;
@@ -431,20 +467,23 @@ const Net = {
       for (const s of diff.slice(0, 12)) {
         const dr = await this.req(addr, { t: 'dsum', b: s.b, from: s.from }, 20000);
         if (!ok(dr, 'dsum')) continue;
-        const mine = Store.daySums(s.b, s.from), q = [];
+        const mine = Store.daySums(s.b, s.from), q = [], est = [];
         const days = [...new Set([...Object.keys(dr.d), ...Object.keys(mine)])].map(Number).filter((d) => Number.isSafeInteger(d) && d >= s.from).sort((x, y) => y - x);
         for (const d of days) {
           const v = Array.isArray(dr.d[d]) && Number.isSafeInteger(dr.d[d][0]) ? dr.d[d] : [0, ''], m = mine[d];
           if (m && m[0] === v[0] && m[1] === v[1]) continue;
           const n = Math.max(v[0], m ? m[0] : 0);
-          if (n <= C.BUCKET_SPLIT) q.push([s.b, d, '']);
-          else { const w = n <= 16 * C.BUCKET_SPLIT ? 1 : 2; for (let i = 0; i < 16 ** w; i++) q.push([s.b, d, i.toString(16).padStart(w, '0')]); }
+          if (n <= C.BUCKET_SPLIT) { q.push([s.b, d, '']); est.push(n); }
+          else { const w = n <= 16 * C.BUCKET_SPLIT ? 1 : 2; for (let i = 0; i < 16 ** w; i++) { q.push([s.b, d, i.toString(16).padStart(w, '0')]); est.push(n / 16 ** w); } }
           if (q.length >= 300) break;
         }
         let got = 0, give = [];
-        for (let i = 0; i < q.length; i += 20) {
-          const ir = await this.req(addr, { t: 'ids', q: q.slice(i, i + 20) }, 25000);
+        /* about 700 ids (~48 KB) per answer; a peer that stops early answers a prefix of the buckets */
+        for (let i = 0; i < q.length; ) {
+          let j = i, e = 0; while (j < q.length && j - i < 20 && (j === i || e + est[j] <= 700)) e += est[j++];
+          const ask = q.slice(i, j), ir = await this.req(addr, { t: 'ids', q: ask }, 25000);
           if (!ok(ir, 'ids')) break;
+          i += Math.max(1, ask.filter(([b, d, pre]) => Object.prototype.hasOwnProperty.call(ir.d, b + '|' + d + '|' + pre)).length);
           const want = [];
           for (const [k, list] of Object.entries(ir.d)) {
             if (!Array.isArray(list)) continue;
@@ -453,13 +492,7 @@ const Net = {
             const bk = b === s.b && Store.sd.get(b) && Store.sd.get(b).get(+d);
             if (bk && give.length < 300) for (const id of bk.ids) if (id.startsWith(pre) && !theirs.has(id)) give.push(id);
           }
-          for (let j = 0; j < want.length; j += 100) {
-            const batch = want.slice(j, j + 100);
-            await Gov.wait('sync', Gov.ingRate() / 2, batch.length);
-            const g = await this.req(addr, { t: 'get', ids: batch }, 40000);
-            if (!ok({ ...g, d: g.evs }, 'evs')) break;
-            got += (await Store.ingest(g.evs, addr, { sol: true })).length;
-          }
+          if (want.length) got += await this.getMany(addr, want, { sol: true, wait: true });
         }
         if (give.length) { const evs = give.slice(0, 300).map((id) => Store.ev.get(id)).filter(Boolean).map((x) => x.ev); if (evs.length) await this.pushTo(addr, evs); }
         if (got) this.credit(addr, got);
@@ -549,7 +582,7 @@ const Net = {
       this.visiting = false;
     }
     const peers = [...new Set([this.addr, ...this.sample(20), ...shuffle([...seenPeers]).slice(0, 30)])].slice(0, 40);
-    this.sendNo(this.rdvAddr(k), { t: 'ann', peers, evs: Store.recent(200 * 1024, 40) }, C.HOLD_RDV);
+    this.sendNo(this.rdvAddr(k), { t: 'ann', peers, evs: Store.recent(C.WIRE - 4096, 40) }, C.HOLD_RDV);
     if (seenPeers.size) this.dialSome();
     UI.netChanged();
   },
