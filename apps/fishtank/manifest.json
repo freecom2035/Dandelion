@@ -1,6 +1,6 @@
 {
   "name": "fishtank",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": 1,
   "icon": "🐟",
   "title": { "en": "Fish Tank", "zh-CN": "鱼缸", "zh-TW": "魚缸" },

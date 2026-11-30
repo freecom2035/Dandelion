@@ -907,15 +907,21 @@ The check applies to app events whose `c.app` is the key of the built-in
   scaled to 46 px and centred on a 56×56 grid, Bresenham lines 2 px wide, then
   2×2 sums giving a 28×28 image with values 0–4) and run through a small
   convolutional network with int8 weights (conv 3×3 1→8, ReLU, max-pool 2;
-  conv 3×3 8→16, ReLU, max-pool 2; dense 784→32, ReLU; dense 32→1). Arithmetic
-  uses only addition, multiplication and comparison of doubles on exactly
-  representable values, so every client computes the same logit. The event is
-  valid when the logit ≥ the model threshold `t`. The weights, scales and `t`
+  conv 3×3 8→16, ReLU, max-pool 2; dense 784→N, ReLU; dense N→1, with N the
+  length of the third bias vector). The score is the larger of the logits of the
+  image and its mirror image, so a fish may face either way. Arithmetic uses
+  only addition, multiplication and comparison of doubles, which every engine
+  evaluates identically, so every client computes the same score. The event is
+  valid when the score ≥ the model threshold `t`. The weights, scales and `t`
   are part of the reference file `apps/_lib/fishnet.js`; changing them is a
   protocol change.
-- The model was trained on the public Quick, Draw! data set (fish, shark, whale
-  and dolphin against about a hundred other classes and random scribbles). It
-  is a filter against obvious non-fish, not a judge of quality.
+- The bar is deliberately low: anything with a fish's body or tail and an eye
+  should pass, including fish with legs, ears or a dog's head. What it keeps
+  out is scribbles, writing and drawings of objects. The model was trained on
+  the public Quick, Draw! data set: fish, shark, whale, dolphin and mermaid,
+  also with legs, ears or another animal's head grafted on, against objects,
+  shapes, writing and scribbles; animals are on neither side. It is a filter
+  against obvious non-fish, not a judge of quality.
 - The app shows at most one fish per ~26000 px² of tank (4–24). With more fish
   they take turns: a fish stays 40–85 s, swims out by the nearest edge, and the
   least recently shown fish swims in. Each author has at most 5 fish in the tank
