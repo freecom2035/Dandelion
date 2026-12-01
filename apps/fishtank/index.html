@@ -54,16 +54,16 @@ input.lbl{width:100%;height:42px;font:inherit;font-size:16px;color:inherit;backg
   <div class="pal" id="pal"></div>
   <div class="row" style="flex-wrap:wrap"><div class="sz" id="sz"></div><span class="grow"></span><button class="btn" id="undo"></button><button class="btn" id="clr"></button></div>
   <div class="meter"><i id="mt"></i></div>
-  <div class="small" id="mtx"></div>
+  <div class="row"><div class="small grow" id="mtx"></div><button class="btn" id="face" style="height:30px;padding:0 10px"></button></div>
   <input class="lbl" id="lbl" maxlength="24" autocomplete="off">
   <button class="btn pri" id="put" style="width:100%;height:44px" disabled></button>
 </div></div>
 <script>
 /*@include _lib/fishnet.js*/
 const L10N = {
-  en: { title: 'Public tank', count: '{n} fish', draw: 'Draw a fish', dimAuto: 'Auto', dimDay: 'Light', dimNight: 'Dark', sheet: 'Draw a fish', hint: 'Head to the right. Anything with an eye and a tail can swim here; scribbles and words cannot.', undo: 'Undo', clear: 'Clear', close: 'Cancel', labelPh: 'A few words on your fish (optional, ≤ 12)', put: 'Put it in the tank', score: 'Looks like a fish: {p}%', ok: 'That is a fish! Put it in the tank.', no: 'Not a fish yet: give it an eye and a tail.', more: 'Keep drawing…', empty: 'The tank is empty. Draw the first fish!', posts: 'Their posts', mine: 'My posts', del: 'Take my fish out', delSure: 'Tap again to take it out', done: 'Your fish swims in the tank now', gone: 'Your fish was taken out', tooMany: 'Too many strokes for one fish', err: 'Error: {e}', now: 'just now', min: '{n} min ago', hr: '{n} h ago', day: '{n} d ago', anon: 'Anonymous' },
-  'zh-CN': { title: '公共鱼缸', count: '{n} 条鱼', draw: '画一条鱼', dimAuto: '自动', dimDay: '亮', dimNight: '暗', sheet: '画一条鱼', hint: '鱼头朝右。有眼睛、有尾巴就能放进鱼缸，乱涂和文字不行。', undo: '撤销', clear: '清空', close: '取消', labelPh: '在鱼身上写几个字（可选，最多 12 字）', put: '放进鱼缸', score: '像鱼程度 {p}%', ok: '像鱼！可以放进鱼缸了', no: '还看不出是条鱼：画上眼睛和尾巴试试', more: '再多画一点…', empty: '鱼缸还空着，画第一条鱼吧', posts: 'TA 的帖子', mine: '我的帖子', del: '收回这条鱼', delSure: '再点一次确认收回', done: '你的鱼游进鱼缸了', gone: '已收回', tooMany: '一条鱼的笔画太多了', err: '出错了：{e}', now: '刚刚', min: '{n} 分钟前', hr: '{n} 小时前', day: '{n} 天前', anon: '匿名' },
-  'zh-TW': { title: '公共魚缸', count: '{n} 條魚', draw: '畫一條魚', dimAuto: '自動', dimDay: '亮', dimNight: '暗', sheet: '畫一條魚', hint: '魚頭朝右。有眼睛、有尾巴就能放進魚缸，亂塗和文字不行。', undo: '復原', clear: '清空', close: '取消', labelPh: '在魚身上寫幾個字（可選，最多 12 字）', put: '放進魚缸', score: '像魚程度 {p}%', ok: '像魚！可以放進魚缸了', no: '還看不出是條魚：畫上眼睛和尾巴試試', more: '再多畫一點…', empty: '魚缸還空著，畫第一條魚吧', posts: 'TA 的貼文', mine: '我的貼文', del: '收回這條魚', delSure: '再點一次確認收回', done: '你的魚游進魚缸了', gone: '已收回', tooMany: '一條魚的筆畫太多了', err: '出錯了：{e}', now: '剛剛', min: '{n} 分鐘前', hr: '{n} 小時前', day: '{n} 天前', anon: '匿名' },
+  en: { title: 'Public tank', count: '{n} fish', draw: 'Draw a fish', dimAuto: 'Auto', dimDay: 'Light', dimNight: 'Dark', sheet: 'Draw a fish', hint: 'Anything with an eye and a tail can swim here; scribbles and words cannot. Check which way the head points.', faceR: 'Head →', faceL: '← Head', undo: 'Undo', clear: 'Clear', close: 'Cancel', labelPh: 'A few words on your fish (optional, ≤ 12)', put: 'Put it in the tank', score: 'Looks like a fish: {p}%', ok: 'That is a fish! Put it in the tank.', no: 'Not a fish yet: give it an eye and a tail.', more: 'Keep drawing…', empty: 'The tank is empty. Draw the first fish!', posts: 'Their posts', mine: 'My posts', del: 'Take my fish out', delSure: 'Tap again to take it out', done: 'Your fish swims in the tank now', gone: 'Your fish was taken out', tooMany: 'Too many strokes for one fish', err: 'Error: {e}', now: 'just now', min: '{n} min ago', hr: '{n} h ago', day: '{n} d ago', anon: 'Anonymous' },
+  'zh-CN': { title: '公共鱼缸', count: '{n} 条鱼', draw: '画一条鱼', dimAuto: '自动', dimDay: '亮', dimNight: '暗', sheet: '画一条鱼', hint: '有眼睛、有尾巴就能放进鱼缸，乱涂和文字不行。画完看一下鱼头朝向。', faceR: '头朝右 →', faceL: '← 头朝左', undo: '撤销', clear: '清空', close: '取消', labelPh: '在鱼身上写几个字（可选，最多 12 字）', put: '放进鱼缸', score: '像鱼程度 {p}%', ok: '像鱼！可以放进鱼缸了', no: '还看不出是条鱼：画上眼睛和尾巴试试', more: '再多画一点…', empty: '鱼缸还空着，画第一条鱼吧', posts: 'TA 的帖子', mine: '我的帖子', del: '收回这条鱼', delSure: '再点一次确认收回', done: '你的鱼游进鱼缸了', gone: '已收回', tooMany: '一条鱼的笔画太多了', err: '出错了：{e}', now: '刚刚', min: '{n} 分钟前', hr: '{n} 小时前', day: '{n} 天前', anon: '匿名' },
+  'zh-TW': { title: '公共魚缸', count: '{n} 條魚', draw: '畫一條魚', dimAuto: '自動', dimDay: '亮', dimNight: '暗', sheet: '畫一條魚', hint: '有眼睛、有尾巴就能放進魚缸，亂塗和文字不行。畫完看一下魚頭朝向。', faceR: '頭朝右 →', faceL: '← 頭朝左', undo: '復原', clear: '清空', close: '取消', labelPh: '在魚身上寫幾個字（可選，最多 12 字）', put: '放進魚缸', score: '像魚程度 {p}%', ok: '像魚！可以放進魚缸了', no: '還看不出是條魚：畫上眼睛和尾巴試試', more: '再多畫一點…', empty: '魚缸還空著，畫第一條魚吧', posts: 'TA 的貼文', mine: '我的貼文', del: '收回這條魚', delSure: '再點一次確認收回', done: '你的魚游進魚缸了', gone: '已收回', tooMany: '一條魚的筆畫太多了', err: '出錯了：{e}', now: '剛剛', min: '{n} 分鐘前', hr: '{n} 小時前', day: '{n} 天前', anon: '匿名' },
 };
 let lang = 'en';
 const tr = (k, v) => { let s = (L10N[lang] || L10N.en)[k] || L10N.en[k] || k; if (v) s = s.replace(/\{(\w+)\}/g, (_, x) => (v[x] ?? '')); return s; };
@@ -102,6 +102,25 @@ function paint(ctx, strokes, k, ox, oy) {
     for (let i = 2; i < s.p.length; i += 2) ctx.lineTo((s.p[i] - ox) * k, (s.p[i + 1] - oy) * k);
     ctx.stroke();
   }
+}
+/* which way the head points: the side of the eye, i.e. the small closed stroke or dot inside the body that lies
+   farthest from its middle (spots and scales sit in between, bubbles outside); right when there is none */
+function facing(strokes) {
+  const parts = strokes.map((s) => {
+    let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+    for (let i = 0; i < s.p.length; i += 2) { x0 = Math.min(x0, s.p[i]); x1 = Math.max(x1, s.p[i]); y0 = Math.min(y0, s.p[i + 1]); y1 = Math.max(y1, s.p[i + 1]); }
+    const q = s.p.length, sz = Math.max(x1 - x0, y1 - y0);
+    return { x0, y0, x1, y1, sz, closed: q >= 6 && Math.hypot(s.p[0] - s.p[q - 2], s.p[1] - s.p[q - 1]) <= Math.max(4, sz * 0.6) };
+  });
+  const L = Math.max(Math.max(...parts.map((p) => p.x1)) - Math.min(...parts.map((p) => p.x0)), Math.max(...parts.map((p) => p.y1)) - Math.min(...parts.map((p) => p.y0)), 1), big = parts.filter((p) => p.sz > L * 0.15);
+  const bx0 = Math.min(...big.map((p) => p.x0)), bx1 = Math.max(...big.map((p) => p.x1)), by0 = Math.min(...big.map((p) => p.y0)), by1 = Math.max(...big.map((p) => p.y1));
+  const mid = (bx0 + bx1) / 2; let best = 0;
+  for (const p of parts) {
+    const cx = (p.x0 + p.x1) / 2, cy = (p.y0 + p.y1) / 2;
+    if (p.sz > L * 0.15 || !(p.sz <= L * 0.04 || p.closed) || cx < bx0 || cx > bx1 || cy < by0 || cy > by1) continue;
+    if (Math.abs(cx - mid) > Math.abs(best)) best = cx - mid;
+  }
+  return Math.abs(best) > (bx1 - bx0) * 0.15 && best < 0 ? -1 : 1;
 }
 function bitmap(f, fw) {
   const b = f.box, k = (fw / b.w) * S.dpr, c = document.createElement('canvas');
@@ -170,7 +189,7 @@ function draw() {
   cx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0); cx.clearRect(0, 0, S.W, S.H);
   cx.font = '12px system-ui,-apple-system,sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'bottom';
   for (const e of S.on) {
-    const bob = Math.sin(e.ph) * 2.5, sq = 1 + Math.sin(e.ph * 2) * 0.025, sx = Math.abs(e.flip) < 0.02 ? 0.02 : e.flip;
+    const bob = Math.sin(e.ph) * 2.5, sq = 1 + Math.sin(e.ph * 2) * 0.025, sx = (Math.abs(e.flip) < 0.02 ? 0.02 : e.flip) * e.f.face;
     cx.save(); cx.translate(e.x, e.y + bob); cx.scale(sx * sq, 1); cx.drawImage(e.bmp, -e.fw / 2, -e.fh / 2, e.fw, e.fh); cx.restore();
     if (e.f.l) { cx.fillStyle = 'rgba(96,102,114,0.55)'; cx.fillText(e.f.l, e.x, e.y + bob - e.fh / 2 - 4); }
   }
@@ -201,7 +220,7 @@ async function load() {
     if (del.has(ev.a + ':' + ev.id)) continue;
     if ((per[ev.a] = (per[ev.a] || 0) + 1) > PER_AUTHOR) continue;
     let f = S.byId.get(ev.id);
-    if (!f) { const st = FishNet.decode(ev.d); if (!st) continue; f = { id: ev.id, a: ev.a, t: ev.t, l: typeof ev.d.l === 'string' ? ev.d.l : '', strokes: st, box: box(st), shown: 0 }; S.byId.set(ev.id, f); }
+    if (!f) { const st = FishNet.decode(ev.d); if (!st) continue; f = { id: ev.id, a: ev.a, t: ev.t, l: typeof ev.d.l === 'string' ? ev.d.l : '', strokes: st, box: box(st), face: ev.d.f === 1 || ev.d.f === -1 ? ev.d.f : facing(st), shown: 0 }; S.byId.set(ev.id, f); }
     pool.push(f);
   }
   const keep = new Set(pool.map((f) => f.id));
@@ -237,7 +256,7 @@ async function showCard(f) {
 }
 
 /* ---------- drawing ---------- */
-const D = { strokes: [], cur: null, c: 0, w: 1, k: 1 };
+const D = { strokes: [], cur: null, c: 0, w: 1, k: 1, face: 1, faceSet: false };
 const dc = $('dc'), dx = dc.getContext('2d');
 function sizePad() {
   const inW = Math.min(656, document.querySelector('#sheet .in').clientWidth - 24), avH = Math.max(200, window.innerHeight - 330);
@@ -293,7 +312,9 @@ if (window.PointerEvent) {
   dc.addEventListener('touchend', (e) => { e.preventDefault(); endStroke(); }, { passive: false });
   dc.addEventListener('mousedown', startStroke); addEventListener('mousemove', moveStroke); addEventListener('mouseup', endStroke);
 }
+function showFace() { if (!D.faceSet) D.face = D.strokes.length ? facing(D.strokes) : 1; $('face').textContent = tr(D.face > 0 ? 'faceR' : 'faceL'); }
 function rescore() {
+  showFace();
   const j = D.strokes.length ? FishNet.judge(D.strokes) : { z: -1e9, ok: false }, p = FishNet.pct(j.z);
   $('mt').style.width = p + '%'; $('mt').className = j.ok ? 'ok' : '';
   $('mtx').textContent = !D.strokes.length ? tr('hint') : j.z <= -1e8 ? tr('more') : tr('score', { p }) + ' · ' + tr(j.ok ? 'ok' : 'no');
@@ -306,22 +327,23 @@ function tools() {
 $('pal').onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) { D.c = +b.dataset.c; tools(); } };
 $('sz').onclick = (e) => { const b = e.target.closest('[data-w]'); if (b) { D.w = +b.dataset.w; tools(); } };
 $('undo').onclick = () => { D.strokes.pop(); redraw(); rescore(); };
-$('clr').onclick = () => { D.strokes = []; redraw(); rescore(); };
+$('clr').onclick = () => { D.strokes = []; D.faceSet = false; redraw(); rescore(); };
+$('face').onclick = () => { D.face = -D.face; D.faceSet = true; showFace(); };
 function openSheet() { $('sheet').hidden = false; $('card').hidden = true; tools(); sizePad(); rescore(); applyDim(); }
 $('drawBtn').onclick = openSheet;
 $('shX').onclick = () => { $('sheet').hidden = true; };
 $('put').onclick = async () => {
-  const label = [...$('lbl').value.trim()].slice(0, FishNet.LABEL).join(''), d = FishNet.encode(D.strokes, label);
+  const label = [...$('lbl').value.trim()].slice(0, FishNet.LABEL).join(''), d = FishNet.encode(D.strokes, label, D.face);
   if (!FishNet.check(d)) { rescore(); return; }
   $('put').disabled = true;
   try {
     const id = await dapp.events.publish('fish', d), st = FishNet.decode(d);
-    const f = { id, a: S.me, t: Date.now(), l: label, strokes: st, box: box(st), shown: 0, ok: true };
+    const f = { id, a: S.me, t: Date.now(), l: label, strokes: st, box: box(st), face: D.face, shown: 0, ok: true };
     S.byId.set(id, f); S.pool.unshift(f);
     const act = S.on.filter((e) => !e.leaving);
     if (act.length >= maxOn()) { const o = act.reduce((p, q) => (q.stay < p.stay ? q : p)); o.leaving = true; o.dir = o.x < S.W / 2 ? -1 : 1; }
     spawn(f, false); S.lastEnter = Date.now(); S.filled = true;
-    D.strokes = []; $('lbl').value = ''; $('sheet').hidden = true; counts(); toast(tr('done'));
+    D.strokes = []; D.faceSet = false; $('lbl').value = ''; $('sheet').hidden = true; counts(); toast(tr('done'));
   } catch (e) { toast(tr('err', { e: e.message })); $('put').disabled = false; }
 };
 

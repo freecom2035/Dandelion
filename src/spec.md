@@ -898,7 +898,9 @@ The check applies to app events whose `c.app` is the key of the built-in
 - Allowed types: `fish` and `del`. Anything else under that key is rejected.
 - `del {id}`: the author takes one of their fish back out; clients honour it
   only when the `del` and the fish have the same author.
-- `fish {v: 1, l, s}`: `l` is a label of at most 12 code points, `s` at most 200
+- `fish {v: 1, l, f, s}`: `l` is a label of at most 12 code points; `f` says which
+  way the head points (1 right, −1 left; when absent, clients guess from the side
+  of the eye) and does not affect the check; `s` at most 200
   strokes `[c, w, pts]` with colour index `c` 0–15, width index `w` 0–2 and `pts` the
   base64url of byte pairs `x, y` (`x` < 256, `y` < 170, the 256×170 drawing pad),
   at most 2000 points in all. The drawing needs ≥ 12 points and a bounding box

@@ -6,7 +6,7 @@
 const REPO_URL = 'https://github.com/freecom2035/Dandelion';
 const C = {
   DP: 1,
-  APP: 'dandelion-html/2.3.1',
+  APP: 'dandelion-html/2.3.2',
   CAPS: ['ev1', 'sum2', 'blob1', 'pex1', 'rdv1', 'app1', 'wire1'],
   TOPIC: 'dandelion-bbs-v1',
   SUB_DURS: [400000, 100000, 65535],

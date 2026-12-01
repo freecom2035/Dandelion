@@ -23,7 +23,7 @@ const FishNet = (() => {
     }
     return out;
   };
-  /* d = {v: 1, l: label, s: [[color, width, points]]}, points = x,y bytes (x < 256, y < 170) in base64url */
+  /* d = {v: 1, l: label, f: facing (1 head right, -1 head left), s: [[color, width, points]]}, points = x,y bytes (x < 256, y < 170) in base64url */
   function decode(d) {
     if (!d || typeof d !== 'object' || d.v !== 1 || !Array.isArray(d.s) || !d.s.length || d.s.length > MAX_STROKES) return null;
     if (d.l !== undefined && (typeof d.l !== 'string' || [...d.l].length > LABEL)) return null;
@@ -37,7 +37,7 @@ const FishNet = (() => {
     }
     return ss;
   }
-  const encode = (strokes, label) => ({ v: 1, l: label || '', s: strokes.map((s) => [s.c, s.w, enc(s.p)]) });
+  const encode = (strokes, label, face) => ({ v: 1, l: label || '', f: face === -1 ? -1 : 1, s: strokes.map((s) => [s.c, s.w, enc(s.p)]) });
 
   /* 56×56 Bresenham lines, 2 px wide, inside a 4 px margin, scaled to the drawing's box; summed 2×2 → 28×28 (0–4) */
   const G = 56, M = 4, D = G - 1 - 2 * M - 1;
